@@ -1,78 +1,77 @@
 services:
-  api:
-    profiles: ["stack"]
-    build:
-      context: .
-      dockerfile: apps/api/Dockerfile
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    environment:
-      API_PORT: "8000"
-      APP_ENV: ${APP_ENV:?APP_ENV must be set}
-      CLIENT_ORIGIN: http://localhost:8080
-      PUBLIC_BASE_URL: http://localhost:8080
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-      REDIS_URL: redis://redis:6379
-    healthcheck:
-      test: ["CMD", "bun", "-e", "const response = await fetch('http://127.0.0.1:8000/hello'); if (!response.ok) process.exit(1)"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
   nginx:
-    profiles: ["stack"]
-    build:
-      args:
-        VITE_API_URL: /api
-        VITE_APP_BASE_PATH: /client/
-      context: .
-      dockerfile: nginx/Dockerfile
+    build: ./nginx
     depends_on:
       api:
         condition: service_healthy
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/api/hello"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
-  nginx-dev:
-    image: openresty/openresty:1.27.1.2-13-alpine-fat
-    profiles: ["dev-proxy"]
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    ports:
-      - "8080:80"
+  api:
+    build: .
+    working_dir: /app/apps/api
+    command: ["sh", "-ec", "bun src/migrate.ts && exec bun --watch src/server.ts"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      API_PORT: "8000"
+      APP_ENV: ${APP_ENV:-development}
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:3000}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-link_shortener}:${POSTGRES_PASSWORD:-link_shortener}@postgres:5432/${POSTGRES_DB:-link_shortener}
+      REDIS_URL: redis://redis:6379
     volumes:
-      - ./nginx/dev.conf:/etc/nginx/conf.d/default.conf:ro
-      - ./nginx/nginx.conf:/usr/local/openresty/nginx/conf/nginx.conf:ro
-      - ./nginx/lua:/etc/nginx/lua:ro
+      - ./apps/api/src:/app/apps/api/src:ro
+      - ./packages/domain/src:/app/packages/domain/src:ro
+      - ./packages/cache/src:/app/packages/cache/src:ro
+      - ./packages/database/src:/app/packages/database/src:ro
+      - ./packages/database/migrations:/app/packages/database/migrations:ro
+      - ./packages/cli/src:/app/packages/cli/src:ro
+    healthcheck:
+      test: ["CMD", "bun", "-e", "if (!(await fetch('http://127.0.0.1:8000/hello')).ok) process.exit(1)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  client:
+    build: .
+    working_dir: /app/apps/client
+    command: ["bun", "run", "dev", "--host", "0.0.0.0"]
+    environment:
+      VITE_API_URL: ${VITE_API_URL:-http://localhost:8080/api}
+    volumes:
+      - ./apps/client/src:/app/apps/client/src
+      - ./packages/domain/src:/app/packages/domain/src:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test: ["CMD", "bun", "-e", "if (!(await fetch('http://127.0.0.1:3000/')).ok) process.exit(1)"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB must be set}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
-      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER must be set}
+      POSTGRES_DB: ${POSTGRES_DB:-link_shortener}
+      POSTGRES_USER: ${POSTGRES_USER:-link_shortener}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-link_shortener}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
-      timeout: 5s
+      timeout: 3s
       retries: 10
-    ports:
-      - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
   redis:
     image: redis:7-alpine
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    ports:
-      - "6379:6379"
     volumes:
       - redis_data:/data
 

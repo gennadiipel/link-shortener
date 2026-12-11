@@ -23,9 +23,7 @@ function cacheWith(
   return {
     getOpens: async () => undefined,
     clear: async () => {},
-    getTargetUrl: async () => undefined,
-    incrementOpens: async () => {},
-    repair: async () => {},
+    repairAndCount: async () => {},
     set,
   };
 }

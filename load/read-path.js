@@ -1,4 +1,5 @@
 import { check, fail } from "k6";
+import exec from "k6/execution";
 import http from "k6/http";
 import { Rate, Trend } from "k6/metrics";
 
@@ -15,6 +16,7 @@ const redirectSuccess = new Rate("short_link_redirect_success");
 const redirectDuration = new Trend("short_link_redirect_duration", true);
 
 export const options = {
+  summaryTrendStats: ["avg", "med", "p(90)", "p(95)", "p(99)", "max"],
   scenarios: {
     cache_hit: {
       duration,
@@ -30,11 +32,19 @@ export const options = {
       `p(50)<${p50LimitMs}`,
       `p(95)<${p95LimitMs}`,
     ],
-    short_link_redirect_success: ["rate>0.99"],
+    dropped_iterations: ["count==0"],
+    short_link_redirect_success: ["rate==1"],
   },
 };
 
 export function setup() {
+  const count = Number(__ENV.READ_PATH_LINK_COUNT ?? "1");
+  if (!Number.isSafeInteger(count) || count < 1)
+    fail("Invalid READ_PATH_LINK_COUNT");
+  return Array.from({ length: count }, createAndWarmLink);
+}
+
+function createAndWarmLink() {
   const createResponse = http.post(
     `${baseUrl}/api/links`,
     JSON.stringify({ targetUrl }),
@@ -67,16 +77,18 @@ export function setup() {
     fail(`Unable to warm the short-link cache: HTTP ${warmResponse.status}`);
   }
 
-  return { shortUrl };
+  return shortUrl;
 }
 
-export default function ({ shortUrl }) {
+export default function (links) {
+  const shortUrl = links[exec.scenario.iterationInTest % links.length];
   const response = http.get(shortUrl, {
     redirects: 0,
     tags: { name: "short_link_redirect" },
   });
   const success = check(response, {
     "short link returns 302": (result) => result.status === 302,
+    "short link includes a destination": (result) => !!result.headers.Location,
     "short link sets no-store": (result) =>
       result.headers["Cache-Control"] === "no-store",
   });

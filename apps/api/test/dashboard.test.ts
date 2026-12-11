@@ -1,7 +1,6 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { Link } from "@lapinamk-ls/domain";
-import { loadApiConfig } from "../src/config/env";
-import { createHttpApp } from "../src/http/app";
+import { createTestApp } from "./http-app";
 
 const link: Link = {
   code: "abc1234",
@@ -11,45 +10,28 @@ const link: Link = {
   isDeleted: false,
   createdAt: new Date(),
 };
-const app = createHttpApp(
-  loadApiConfig({
-    API_PORT: "8000",
-    APP_ENV: "development",
-    CLIENT_ORIGIN: "http://localhost:3000",
-    DATABASE_URL: "postgresql://user:pass@localhost/db",
-    PUBLIC_BASE_URL: "http://localhost:8080",
-    REDIS_URL: "redis://localhost:6379",
-  }),
-  {
-    linkRepository: {
-      softDelete: async () => false,
-      create: async () => undefined,
-      findByCode: async (code, options) => {
-        if (code === "deleted" && options?.includeDeleted)
-          return { ...link, code, isDeleted: true };
-        if (code === "outage0") throw new Error("Database unavailable");
-        return code === link.code ? link : undefined;
-      },
-    },
-    linkCache: {
-      getOpens: async () => undefined,
-      clear: async () => {},
-      getTargetUrl: async () => {
-        throw new Error("Dashboard must not use Redis");
-      },
-      incrementOpens: async () => {
-        throw new Error("Dashboard must not count as a click");
-      },
-      repair: async () => {
-        throw new Error("Dashboard must not repair Redis");
-      },
-      set: async () => {
-        throw new Error("Dashboard must not write Redis");
-      },
+const app = createTestApp({
+  linkRepository: {
+    softDelete: async () => false,
+    create: async () => undefined,
+    findByCode: async (code, options) => {
+      if (code === "deleted" && options?.includeDeleted)
+        return { ...link, code, isDeleted: true };
+      if (code === "outage0") throw new Error("Database unavailable");
+      return code === link.code ? link : undefined;
     },
   },
-);
-afterAll(() => app.close());
+  linkCache: {
+    getOpens: async () => undefined,
+    clear: async () => {},
+    repairAndCount: async () => {
+      throw new Error("Dashboard must not repair Redis");
+    },
+    set: async () => {
+      throw new Error("Dashboard must not write Redis");
+    },
+  },
+});
 
 describe("GET /links/:code/dashboard", () => {
   test("returns deleted dashboard data after checking the same credentials", async () => {

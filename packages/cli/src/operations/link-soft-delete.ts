@@ -1,4 +1,4 @@
-import { clearLinkCache, createRedisClient } from "@lapinamk-ls/cache";
+import { createRedisClient, RedisLinkCache } from "@lapinamk-ls/cache";
 import { createDatabase, KyselyLinkRepository } from "@lapinamk-ls/database";
 import type { CliOptions } from "../types";
 
@@ -24,7 +24,7 @@ export async function softDeleteLink(
       code,
       cachedOpens,
     );
-    await clearLinkCache(redisClient, code);
+    await new RedisLinkCache(redisClient).clear(code);
 
     if (countReadFailed) {
       throw new Error(

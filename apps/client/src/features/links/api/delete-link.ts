@@ -1,4 +1,5 @@
 import { DashboardAccessError } from "./get-dashboard";
+import { linkUrl } from "./link-url";
 
 export async function deleteLink(
   baseUrl: string,
@@ -7,7 +8,7 @@ export async function deleteLink(
   fetchRequest: (url: string, init: RequestInit) => Promise<Response> = fetch,
 ): Promise<void> {
   const response = await fetchRequest(
-    `${baseUrl.replace(/\/+$/, "")}/links/${encodeURIComponent(code)}?${new URLSearchParams({ secretCode })}`,
+    `${linkUrl(baseUrl, code)}?${new URLSearchParams({ secretCode })}`,
     { method: "DELETE", cache: "no-store" },
   );
   if (response.status === 404) throw new DashboardAccessError();

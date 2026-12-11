@@ -41,9 +41,6 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Set up development environment
-        run: bun run env:setup
-
       - name: Lint
         run: bun run lint
 
@@ -53,47 +50,20 @@ jobs:
       - name: Test
         run: bun run test
 
-      - name: Build
-        run: bun run build
-
-      - name: Start reverse-proxy stack
-        run: docker compose --env-file .env.dev --profile stack up --build --wait
-
-      - name: Migrate database and create a link
+      - name: Build with a production API origin
+        env:
+          VITE_API_URL: https://go.example.com/api
         run: |
-          bun run db:migrate
-          bun run cli link:create https://example.com
-          docker compose --env-file .env.dev exec -T postgres psql -U link_shortener -d link_shortener -tAc "SELECT count(*) FROM links WHERE target_url = 'https://example.com/'" | grep '^1$'
+          bun run build
+          test -f apps/client/dist/client/_shell.html
+          grep -Fqlr "$VITE_API_URL" apps/client/dist/client/assets
 
-      - name: Create a link through the API
-        run: |
-          creation_response=$(curl --fail --silent --show-error --request POST http://localhost:8080/api/links --header 'content-type: application/json' --data '{"targetUrl":"https://example.net"}')
-          printf '%s' "$creation_response" | grep -E '"secretCode":"[A-HJ-KM-NP-Z2-9]{4}(-[A-HJ-KM-NP-Z2-9]{4}){3}".*"shortUrl":"http://localhost:8080/[a-z0-9]{7}"'
-          short_code=$(printf '%s' "$creation_response" | sed -n 's/.*"shortUrl":"http:\/\/localhost:8080\/\([a-z0-9]\{7\}\)".*/\1/p')
-          test -n "$short_code"
-          docker compose --env-file .env.dev exec -T postgres psql -U link_shortener -d link_shortener -tAc "SELECT count(*) FROM links WHERE target_url = 'https://example.net/' AND manager_code IS NOT NULL" | grep '^1$'
-          docker compose --env-file .env.dev exec -T redis redis-cli --raw GET "url:$short_code" | grep '^https://example.net/$'
-          docker compose --env-file .env.dev exec -T redis redis-cli --raw GET "opens:$short_code" | grep '^0$'
-          redirect_headers=$(curl --silent --show-error --dump-header - --output /dev/null "http://localhost:8080/$short_code" | tr -d '\r')
-          printf '%s\n' "$redirect_headers" | grep -E '^HTTP/.* 302'
-          printf '%s\n' "$redirect_headers" | grep '^Location: https://example.net/$'
-          docker compose --env-file .env.dev exec -T redis redis-cli --raw GET "opens:$short_code" | grep '^1$'
-          # Clear OpenResty's in-process L1 before verifying the Redis-miss
-          # fallback path.
-          docker compose --env-file .env.dev restart nginx
-          docker compose --env-file .env.dev exec -T nginx wget -q -O /dev/null http://127.0.0.1/client/
-          docker compose --env-file .env.dev exec -T redis redis-cli DEL "url:$short_code" | grep '^1$'
-          curl --silent --show-error --dump-header - --output /dev/null "http://localhost:8080/$short_code" | tr -d '\r' | grep -E '^HTTP/.* 302'
-          docker compose --env-file .env.dev exec -T redis redis-cli --raw GET "url:$short_code" | grep '^https://example.net/$'
-          docker compose --env-file .env.dev exec -T redis redis-cli --raw GET "opens:$short_code" | grep '^2$'
-          curl --silent --show-error --dump-header - --output /dev/null http://localhost:8080/zzzzzzz | tr -d '\r' | grep -E '^HTTP/.* 404'
+      - name: Start the local stack
+        run: docker compose up --build --wait
 
-      - name: Smoke test reverse proxy
-        run: |
-          curl --fail --show-error http://localhost:8080/api/hello
-          curl --fail --show-error http://localhost:8080/client/
-          curl --silent --show-error --dump-header - --output /dev/null http://localhost:8080/short-code | tr -d '\r' | grep --ignore-case '^location: https://www.google.com/$'
+      - name: Exercise public routes and cache recovery
+        run: bash scripts/smoke.sh
 
-      - name: Stop reverse-proxy stack
+      - name: Stop the local stack
         if: always()
-        run: docker compose --env-file .env.dev --profile stack down --volumes --remove-orphans
+        run: docker compose down --volumes

@@ -1,7 +1,6 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { Link, LinkCache, LinkRepository } from "@lapinamk-ls/domain";
-import { loadApiConfig } from "../src/config/env";
-import { createHttpApp } from "../src/http/app";
+import { createTestApp } from "./http-app";
 
 const storedLink: Link = {
   code: "abc1234",
@@ -14,7 +13,6 @@ const storedLink: Link = {
 let cacheFails = false;
 let foundLink: Link | undefined = storedLink;
 const repairedCodes: string[] = [];
-const incrementedCodes: string[] = [];
 
 const linkRepository: LinkRepository = {
   softDelete: async () => false,
@@ -24,14 +22,7 @@ const linkRepository: LinkRepository = {
 const linkCache: LinkCache = {
   getOpens: async () => undefined,
   clear: async () => {},
-  getTargetUrl: async () => undefined,
-  incrementOpens: async (code) => {
-    if (cacheFails) {
-      throw new Error("Redis unavailable");
-    }
-    incrementedCodes.push(code);
-  },
-  repair: async (link) => {
+  repairAndCount: async (link) => {
     if (cacheFails) {
       throw new Error("Redis unavailable");
     }
@@ -39,22 +30,7 @@ const linkCache: LinkCache = {
   },
   set: async () => {},
 };
-const app = createHttpApp(
-  loadApiConfig({
-    API_PORT: "8000",
-    APP_ENV: "development",
-    CLIENT_ORIGIN: "http://localhost:3000",
-    DATABASE_URL:
-      "postgresql://link_shortener:link_shortener@localhost:5432/link_shortener",
-    PUBLIC_BASE_URL: "http://localhost:8080",
-    REDIS_URL: "redis://localhost:6379",
-  }),
-  { linkCache, linkRepository },
-);
-
-afterAll(async () => {
-  await app.close();
-});
+const app = createTestApp({ linkCache, linkRepository });
 
 describe("GET /links/:code/redirect", () => {
   test("repairs cache and redirects a stored link", async () => {
@@ -67,7 +43,6 @@ describe("GET /links/:code/redirect", () => {
     expect(response.headers.location).toBe("https://example.com/");
     expect(response.headers["cache-control"]).toBe("no-store");
     expect(repairedCodes).toContain("abc1234");
-    expect(incrementedCodes).toContain("abc1234");
   });
 
   test("returns 404 for an unknown code", async () => {

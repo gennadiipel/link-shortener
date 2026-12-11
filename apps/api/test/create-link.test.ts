@@ -1,7 +1,6 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { CreateLinkRecord, LinkRepository } from "@lapinamk-ls/domain";
-import { loadApiConfig } from "../src/config/env";
-import { createHttpApp } from "../src/http/app";
+import { createTestApp } from "./http-app";
 
 const createdRecords: CreateLinkRecord[] = [];
 let cacheFails = false;
@@ -22,31 +21,14 @@ const linkRepository: LinkRepository = {
 const linkCache = {
   getOpens: async () => undefined,
   clear: async () => {},
-  getTargetUrl: async () => undefined,
-  incrementOpens: async () => {},
-  repair: async () => {},
+  repairAndCount: async () => {},
   set: async () => {
     if (cacheFails) {
       throw new Error("Redis unavailable");
     }
   },
 };
-const app = createHttpApp(
-  loadApiConfig({
-    API_PORT: "8000",
-    APP_ENV: "development",
-    CLIENT_ORIGIN: "http://localhost:3000",
-    DATABASE_URL:
-      "postgresql://link_shortener:link_shortener@localhost:5432/link_shortener",
-    PUBLIC_BASE_URL: "http://localhost:8080",
-    REDIS_URL: "redis://localhost:6379",
-  }),
-  { linkCache, linkRepository },
-);
-
-afterAll(async () => {
-  await app.close();
-});
+const app = createTestApp({ linkCache, linkRepository });
 
 describe("POST /links", () => {
   test("creates a link and returns its URL and one-time manager secret", async () => {

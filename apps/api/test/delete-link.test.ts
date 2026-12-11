@@ -1,47 +1,34 @@
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import type { Link } from "@lapinamk-ls/domain";
-import { loadApiConfig } from "../src/config/env";
-import { createHttpApp } from "../src/http/app";
+import { createTestApp } from "./http-app";
 
 let link: Link;
 let cleared = false;
 let failClear = false;
 const credentials = "secretCode=ABCD-EFGH-JKMN-PQRS";
-const app = createHttpApp(
-  loadApiConfig({
-    API_PORT: "8000",
-    APP_ENV: "development",
-    CLIENT_ORIGIN: "http://localhost:3000",
-    DATABASE_URL: "postgresql://user:pass@localhost/db",
-    PUBLIC_BASE_URL: "http://localhost:8080",
-    REDIS_URL: "redis://localhost:6379",
-  }),
-  {
-    linkRepository: {
-      create: async () => undefined,
-      findByCode: async (code, options) =>
-        code === link.code && (!link.isDeleted || options?.includeDeleted)
-          ? link
-          : undefined,
-      softDelete: async (_code, count) => {
-        link.isDeleted = true;
-        if (count !== undefined && count > link.opens) link.opens = count;
-        return true;
-      },
-    },
-    linkCache: {
-      getTargetUrl: async () => (cleared ? undefined : link.targetUrl),
-      getOpens: async () => (cleared ? undefined : 30n),
-      incrementOpens: async () => {},
-      repair: async () => {},
-      set: async () => {},
-      clear: async () => {
-        if (failClear) throw new Error("Redis unavailable");
-        cleared = true;
-      },
+const app = createTestApp({
+  linkRepository: {
+    create: async () => undefined,
+    findByCode: async (code, options) =>
+      code === link.code && (!link.isDeleted || options?.includeDeleted)
+        ? link
+        : undefined,
+    softDelete: async (_code, count) => {
+      link.isDeleted = true;
+      if (count !== undefined && count > link.opens) link.opens = count;
+      return true;
     },
   },
-);
+  linkCache: {
+    getOpens: async () => (cleared ? undefined : 30n),
+    repairAndCount: async () => {},
+    set: async () => {},
+    clear: async () => {
+      if (failClear) throw new Error("Redis unavailable");
+      cleared = true;
+    },
+  },
+});
 beforeEach(() => {
   link = {
     code: "abc1234",
@@ -54,7 +41,6 @@ beforeEach(() => {
   cleared = false;
   failClear = false;
 });
-afterAll(() => app.close());
 
 describe("DELETE /links/:code", () => {
   test("retains the row and dashboard, clears the redirect, and is retryable", async () => {
@@ -124,19 +110,5 @@ describe("DELETE /links/:code", () => {
       ).statusCode,
     ).toBe(204);
     expect(cleared).toBe(true);
-  });
-  test("permits cross-origin browser DELETE requests", async () => {
-    const response = await app.inject({
-      method: "OPTIONS",
-      url: "/links/abc1234",
-      headers: {
-        origin: "http://localhost:3000",
-        "access-control-request-method": "DELETE",
-      },
-    });
-    expect(response.statusCode).toBe(204);
-    expect(response.headers["access-control-allow-methods"]).toContain(
-      "DELETE",
-    );
   });
 });

@@ -23,9 +23,7 @@ export interface LinkRepository {
 }
 
 export interface LinkCache {
-  getTargetUrl(code: string): Promise<string | undefined>;
-  incrementOpens(code: string): Promise<void>;
-  repair(link: Link): Promise<void>;
+  repairAndCount(link: Link, lookupStartedAt: number): Promise<void>;
   set(link: Link): Promise<void>;
   getOpens(code: string): Promise<bigint | undefined>;
   clear(code: string): Promise<void>;

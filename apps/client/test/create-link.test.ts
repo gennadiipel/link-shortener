@@ -12,8 +12,7 @@ const createdLink = {
 describe("createShortLink", () => {
   test.each([
     ["/api", "/api/links"],
-    ["http://localhost:8000", "http://localhost:8000/links"],
-    ["http://localhost:8000/", "http://localhost:8000/links"],
+    ["http://localhost:8080/api", "http://localhost:8080/api/links"],
     ["https://short.example/api/", "https://short.example/api/links"],
   ])("posts to the configured API base %s", async (baseUrl, expectedUrl) => {
     const requests: { url: string; init: RequestInit }[] = [];

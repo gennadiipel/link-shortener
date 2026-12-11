@@ -24,6 +24,7 @@ export class KyselyOpenCountRepository {
       FROM (VALUES ${values}) AS snapshot(code, opens)
       WHERE link.code = snapshot.code
         AND link.is_deleted = false
+        AND link.opens < snapshot.opens
     `.execute(this.database);
   }
 }
