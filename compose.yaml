@@ -12,41 +12,17 @@ services:
     environment:
       API_PORT: "8000"
       APP_ENV: ${APP_ENV:?APP_ENV must be set}
-      CLIENT_ORIGIN: http://localhost:8080
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:?CLIENT_ORIGIN must be set}
       PUBLIC_BASE_URL: http://localhost:8080
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       REDIS_URL: redis://redis:6379
     healthcheck:
-      test: ["CMD", "bun", "-e", "const response = await fetch('http://127.0.0.1:8000/hello'); if (!response.ok) process.exit(1)"]
+      test: ["CMD", "bun", "-e", "const response = await fetch('http://127.0.0.1:8000/api/hello'); if (!response.ok) process.exit(1)"]
       interval: 5s
       timeout: 5s
       retries: 10
-
-  nginx:
-    profiles: ["stack"]
-    build:
-      args:
-        VITE_API_URL: /api
-        VITE_APP_BASE_PATH: /client/
-      context: .
-      dockerfile: nginx/Dockerfile
-    depends_on:
-      api:
-        condition: service_healthy
     ports:
-      - "8080:80"
-
-  nginx-dev:
-    image: openresty/openresty:1.27.1.2-13-alpine-fat
-    profiles: ["dev-proxy"]
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    ports:
-      - "8080:80"
-    volumes:
-      - ./nginx/dev.conf:/etc/nginx/conf.d/default.conf:ro
-      - ./nginx/nginx.conf:/usr/local/openresty/nginx/conf/nginx.conf:ro
-      - ./nginx/lua:/etc/nginx/lua:ro
+      - "127.0.0.1:8080:8000"
 
   postgres:
     image: postgres:16-alpine
@@ -60,7 +36,7 @@ services:
       timeout: 5s
       retries: 10
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
@@ -72,7 +48,7 @@ services:
       timeout: 5s
       retries: 10
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
 

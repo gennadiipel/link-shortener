@@ -1,5 +1,5 @@
 import cors from "@fastify/cors";
-import Fastify from "fastify";
+import Fastify, { type FastifyInstance } from "fastify";
 import type { ApiConfig } from "../config/env";
 import { registerHealthRoute } from "./routes/health";
 import { registerCreateLinkRoute } from "./routes/links/create";
@@ -28,11 +28,17 @@ export function createHttpApp(
     origin: config.CLIENT_ORIGIN,
     methods: ["GET", "HEAD", "POST", "DELETE"],
   });
-  registerHealthRoute(app);
-  registerCreateLinkRoute(app, config, dependencies);
-  registerLinkDashboardRoute(app, config, dependencies);
-  registerDeleteLinkRoute(app, dependencies);
-  registerResolveLinkRoute(app, dependencies);
+  function registerApiRoutes(router: FastifyInstance) {
+    registerHealthRoute(router);
+    registerCreateLinkRoute(router, config, dependencies);
+    registerLinkDashboardRoute(router, config, dependencies);
+    registerDeleteLinkRoute(router, dependencies);
+    registerResolveLinkRoute(router, dependencies, "/links/:code/redirect");
+  }
+
+  registerApiRoutes(app);
+  app.register(async (router) => registerApiRoutes(router), { prefix: "/api" });
+  registerResolveLinkRoute(app, dependencies, "/:code");
 
   return app;
 }

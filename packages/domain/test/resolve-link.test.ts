@@ -22,10 +22,9 @@ function repositoryWith(foundLink: Link | undefined): LinkRepository {
 function cacheWith(overrides: Partial<LinkCache> = {}): LinkCache {
   return {
     getOpens: async () => undefined,
-    clear: async () => {},
-    getTargetUrl: async () => undefined,
-    incrementOpens: async () => {},
-    repair: async () => {},
+    invalidateDeletedLink: async () => {},
+    findTargetAndCount: async () => ({ missedAt: 1 }),
+    repairAndCount: async () => true,
     set: async () => {},
     ...overrides,
   };
@@ -36,11 +35,8 @@ describe("resolveLink", () => {
     const result = await resolveLink(link.code, {
       linkRepository: repositoryWith({ ...link, isDeleted: true }),
       linkCache: cacheWith({
-        repair: async () => {
+        repairAndCount: async () => {
           throw new Error("Deleted targets must not be cached");
-        },
-        incrementOpens: async () => {
-          throw new Error("Deleted targets must not be counted");
         },
       }),
     });
@@ -51,9 +47,9 @@ describe("resolveLink", () => {
     let databaseQueried = false;
     const result = await resolveLink("abc1234", {
       linkCache: cacheWith({
-        getOpens: async () => undefined,
-        clear: async () => {},
-        getTargetUrl: async () => "https://cached.example/",
+        findTargetAndCount: async () => ({
+          targetUrl: "https://cached.example/",
+        }),
       }),
       linkRepository: {
         softDelete: async () => false,
@@ -77,11 +73,9 @@ describe("resolveLink", () => {
     const calls: string[] = [];
     const result = await resolveLink("abc1234", {
       linkCache: cacheWith({
-        incrementOpens: async (code) => {
-          calls.push(`increment:${code}`);
-        },
-        repair: async (storedLink) => {
-          calls.push(`repair:${storedLink.code}`);
+        repairAndCount: async (storedLink, missedAt) => {
+          calls.push(`repairAndCount:${storedLink.code}:${missedAt}`);
+          return true;
         },
       }),
       linkRepository: repositoryWith(link),
@@ -92,15 +86,16 @@ describe("resolveLink", () => {
       source: "database",
       targetUrl: link.targetUrl,
     });
-    expect(calls).toEqual(["repair:abc1234", "increment:abc1234"]);
+    expect(calls).toEqual(["repairAndCount:abc1234:1"]);
   });
 
   test("returns no link without touching the cache", async () => {
     let cacheTouched = false;
     const result = await resolveLink("missing0", {
       linkCache: cacheWith({
-        repair: async () => {
+        repairAndCount: async () => {
           cacheTouched = true;
+          return true;
         },
       }),
       linkRepository: repositoryWith(undefined),
@@ -117,7 +112,7 @@ describe("resolveLink", () => {
   test("returns a durable link when cache repair fails", async () => {
     const result = await resolveLink("abc1234", {
       linkCache: cacheWith({
-        repair: async () => {
+        repairAndCount: async () => {
           throw new Error("Redis unavailable");
         },
       }),
@@ -129,5 +124,27 @@ describe("resolveLink", () => {
       source: "database",
       targetUrl: link.targetUrl,
     });
+  });
+
+  test("skips cache repair after Redis lookup fails", async () => {
+    let repairAttempted = false;
+    const result = await resolveLink(link.code, {
+      linkRepository: repositoryWith(link),
+      linkCache: cacheWith({
+        findTargetAndCount: async () => {
+          throw new Error("Redis unavailable");
+        },
+        repairAndCount: async () => {
+          repairAttempted = true;
+          return true;
+        },
+      }),
+    });
+    expect(result).toEqual({
+      cacheUpdated: false,
+      source: "database",
+      targetUrl: link.targetUrl,
+    });
+    expect(repairAttempted).toBe(false);
   });
 });

@@ -1,40 +1,25 @@
 sequenceDiagram
   actor User
-  participant Client
-  participant Nginx
-  participant Redis
   participant Bun
+  participant Redis
   participant Postgres
 
-  User->>Client: Opens a short link
-  Client->>Nginx: GET /abc1234
-
-  opt OpenResty L1 hit
-    Nginx->>Nginx: Increment shared-memory opens
-    Nginx-->>Client: 302 Redirect
-  end
-
-  opt L1 miss, Redis hit
-    Nginx->>Redis: Atomic GET url and INCR opens
-    Redis-->>Nginx: Target URL
-    Nginx-->>Client: 302 Redirect
-  end
-
-  opt Redis miss or outage
-    Nginx->>Bun: Resolve short code
-    Bun->>Postgres: Query link
+  User->>Bun: GET /abc1234
+  Bun->>Redis: Look up target and count atomically
+  alt Redis hit
+    Redis-->>Bun: Target URL
+    Bun-->>User: 302 Redirect
+  else Redis miss or outage
+    Bun->>Postgres: Look up active link
     Postgres-->>Bun: Link or not found
-    Bun->>Redis: Repair cache and increment opens if available
-    Bun-->>Client: 302 Redirect or 404
+    opt Link found after a Redis miss
+      Bun->>Redis: Repair and count unless invalidated
+    end
+    Bun-->>User: 302 Redirect or 404
   end
 
-  opt Every second
-    Nginx-)Redis: INCRBY pending L1 opens
-  end
-
-  opt Sync counters to Postgres every 1 minute
+  opt Every minute
     Bun->>Redis: SCAN opens:* and MGET snapshots
     Redis-->>Bun: Cumulative opens per code
     Bun->>Postgres: SET opens = GREATEST(opens, snapshot)
-    Postgres-->>Bun: OK
   end

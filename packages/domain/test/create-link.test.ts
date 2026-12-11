@@ -22,10 +22,9 @@ function cacheWith(
 ): LinkCache {
   return {
     getOpens: async () => undefined,
-    clear: async () => {},
-    getTargetUrl: async () => undefined,
-    incrementOpens: async () => {},
-    repair: async () => {},
+    invalidateDeletedLink: async () => {},
+    findTargetAndCount: async () => ({ missedAt: 1 }),
+    repairAndCount: async () => true,
     set,
   };
 }

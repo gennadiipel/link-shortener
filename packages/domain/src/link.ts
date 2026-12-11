@@ -23,10 +23,11 @@ export interface LinkRepository {
 }
 
 export interface LinkCache {
-  getTargetUrl(code: string): Promise<string | undefined>;
-  incrementOpens(code: string): Promise<void>;
-  repair(link: Link): Promise<void>;
+  findTargetAndCount(
+    code: string,
+  ): Promise<{ targetUrl: string } | { missedAt: number }>;
+  repairAndCount(link: Link, missedAt: number): Promise<boolean>;
   set(link: Link): Promise<void>;
   getOpens(code: string): Promise<bigint | undefined>;
-  clear(code: string): Promise<void>;
+  invalidateDeletedLink(code: string): Promise<void>;
 }

@@ -1,4 +1,4 @@
-import { clearLinkCache, createRedisClient } from "@lapinamk-ls/cache";
+import { createRedisClient, RedisLinkCache } from "@lapinamk-ls/cache";
 import { createDatabase, KyselyLinkRepository } from "@lapinamk-ls/database";
 import type { CliOptions } from "../types";
 
@@ -8,14 +8,14 @@ export async function softDeleteLink(
 ): Promise<void> {
   const database = createDatabase(options.databaseUrl);
   const redisClient = createRedisClient(options.redisUrl);
+  const linkCache = new RedisLinkCache(redisClient);
 
   try {
     let cachedOpens: bigint | undefined;
     let countReadFailed = false;
 
     try {
-      const value = await redisClient.get(`opens:${code}`);
-      if (value !== null) cachedOpens = BigInt(value);
+      cachedOpens = await linkCache.getOpens(code);
     } catch {
       countReadFailed = true;
     }
@@ -24,7 +24,7 @@ export async function softDeleteLink(
       code,
       cachedOpens,
     );
-    await clearLinkCache(redisClient, code);
+    await linkCache.invalidateDeletedLink(code);
 
     if (countReadFailed) {
       throw new Error(

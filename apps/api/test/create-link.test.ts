@@ -21,10 +21,9 @@ const linkRepository: LinkRepository = {
 };
 const linkCache = {
   getOpens: async () => undefined,
-  clear: async () => {},
-  getTargetUrl: async () => undefined,
-  incrementOpens: async () => {},
-  repair: async () => {},
+  invalidateDeletedLink: async () => {},
+  findTargetAndCount: async () => ({ missedAt: 1 }),
+  repairAndCount: async () => true,
   set: async () => {
     if (cacheFails) {
       throw new Error("Redis unavailable");

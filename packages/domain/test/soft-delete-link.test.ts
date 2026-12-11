@@ -33,16 +33,15 @@ function fixture() {
     },
   };
   const linkCache: LinkCache = {
-    getTargetUrl: async () => undefined,
-    incrementOpens: async () => {},
-    repair: async () => {},
+    findTargetAndCount: async () => ({ missedAt: 1 }),
+    repairAndCount: async () => true,
     set: async () => {},
     getOpens: async () => {
       calls.push("read");
       if (failures.read) throw new Error("Count unavailable");
       return cachedOpens;
     },
-    clear: async () => {
+    invalidateDeletedLink: async () => {
       calls.push("clear");
       if (failures.clear) throw new Error("Purge unavailable");
       cachedOpens = undefined;
