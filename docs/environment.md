@@ -1,6 +1,10 @@
 # Local development
 
-Run `docker compose up --build --wait` from the repository root. Postgres and
+Run all commands from the repository root.
+
+## Full Docker stack
+
+Run `docker compose up --build --wait`. Postgres and
 Redis keep their named volumes. The API applies migrations before listening.
 Vite serves the client with hot reload at `http://localhost:3000`.
 OpenResty serves short links and `/api` at `http://localhost:8080`.
@@ -13,6 +17,31 @@ Compose supplies local defaults. For overrides, copy `.env.example` to a root
 `.env`. Legacy `.env.dev` and app-level symlinks are unnecessary. Run commands
 inside the API container, for example `docker compose exec api bun src/cli.ts
 link:create https://example.com`.
+
+## Host hot reload with Docker infrastructure
+
+On macOS with Docker Desktop, stop the full stack with `docker compose down`
+before switching. The two modes share ports and named volumes.
+
+```sh
+bun install --frozen-lockfile
+bun run infra:up
+```
+
+In one terminal, run `bun run dev:api` to apply migrations and start Bun in
+watch mode. In a second terminal, run `bun run dev:client` to start Vite with
+hot reload. OpenResty forwards API requests to Bun after it starts. Open
+`http://localhost:3000` for the frontend. The API and short links still use
+`http://localhost:8080`.
+
+The host processes load defaults from `config/local.env`. Create
+`config/.env.local` with just the values you want to override. If Postgres
+uses custom credentials from the root `.env`, set the matching `DATABASE_URL`
+there. If you already use `.env.host`, move your overrides to
+`config/.env.local`.
+
+To stop host mode, press Ctrl+C in both dev server terminals, then run
+`bun run infra:down`. Both stop commands keep the named volumes.
 
 # Frontend build and origins
 

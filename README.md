@@ -26,8 +26,12 @@ A backend part is written in TypeScript and runs on Bun with Fastify. OpenResty 
 Run `docker compose up --build --wait`. Open the React app at
 `http://localhost:3000`. OpenResty serves the API and short links at
 `http://localhost:8080`. The API applies migrations automatically. Run
-`docker compose down` to stop. See [environment configuration](docs/environment.md)
-for production frontend builds and local overrides.
+`docker compose down` to stop.
+
+To run Bun and Vite on your machine, start the supporting containers with
+`bun run infra:up`, then run `bun run dev:api` and `bun run dev:client` in
+separate terminals. See [environment configuration](docs/environment.md) for
+setup, switching modes, and production frontend builds.
 
 ### Read-path load test
 
