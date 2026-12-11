@@ -1,28 +1,28 @@
 import { describe, expect, test } from "bun:test";
-import { clearLinkCache, RedisLinkCache } from "../src/redis-link-cache";
+import { type Link, resolveLink } from "@lapinamk-ls/domain";
+import {
+  clearLinkCache,
+  createRedisClient,
+  RedisLinkCache,
+} from "../src/redis-link-cache";
+
+const targetUrl = "https://example.com/";
+const testRedisUrl = process.env.TEST_REDIS_URL;
 
 describe("RedisLinkCache", () => {
-  test("reads exact cached counts and clears the redirect and counter together", async () => {
-    const values = new Map([
-      ["opens:abc1234", "9007199254740993"],
-      ["url:abc1234", "https://example.com/"],
-    ]);
+  test("reads exact cached counts", async () => {
+    let value: string | null = "9007199254740993";
     const cache = new RedisLinkCache({
-      get: async (key) => values.get(key) ?? null,
-      incr: async () => 0,
-      set: async () => {},
-      del: async (...keys) => {
-        for (const key of keys) values.delete(key);
-        return keys.length;
-      },
+      get: async () => value,
+      send: async () => undefined,
     });
     expect(await cache.getOpens("abc1234")).toBe(9007199254740993n);
-    await cache.clear("abc1234");
-    expect(values.size).toBe(0);
+    value = null;
     expect(await cache.getOpens("abc1234")).toBeUndefined();
-    values.set("opens:abc1234", "not a count");
+    value = "not a count";
     await expect(cache.getOpens("abc1234")).rejects.toThrow();
   });
+
   test("clears both Redis keys for a short code", async () => {
     const calls: string[][] = [];
     await clearLinkCache(
@@ -34,93 +34,94 @@ describe("RedisLinkCache", () => {
       },
       "abc1234",
     );
-
     expect(calls).toEqual([["url:abc1234", "opens:abc1234"]]);
   });
 
-  test("writes the redirect target and zeroed opens counter", async () => {
-    const calls: Array<[string, string]> = [];
+  test("resolves and counts a hit with one Redis command", async () => {
+    const calls: string[][] = [];
     const cache = new RedisLinkCache({
-      del: async () => 0,
       get: async () => null,
-      incr: async () => 1,
-      set: async (key, value) => {
-        calls.push([key, value]);
+      send: async (command, [_script, ...args]) => {
+        calls.push([command, ...args]);
+        return targetUrl;
       },
     });
-
-    await cache.set({
-      code: "abc1234",
-      createdAt: new Date(),
-      managerCode: "ABCDEFGHJKMNPQRS",
-      opens: 0n,
-      isDeleted: false,
-      targetUrl: "https://example.com/",
-    });
-
-    expect(calls).toEqual([
-      ["url:abc1234", "https://example.com/"],
-      ["opens:abc1234", "0"],
-    ]);
+    expect(await cache.findTargetAndCount("abc1234")).toEqual({ targetUrl });
+    expect(calls).toEqual([["EVAL", "2", "url:abc1234", "opens:abc1234"]]);
   });
 
-  test("reads, repairs, and increments link cache keys", async () => {
-    const calls: string[] = [];
-    const cache = new RedisLinkCache({
-      del: async () => 0,
-      get: async (key) => {
-        calls.push(`get:${key}`);
-        return "https://example.com/";
-      },
-      incr: async (key) => {
-        calls.push(`incr:${key}`);
-        return 1;
-      },
-      set: async (key, value, ...options) => {
-        calls.push(`set:${key}:${value}:${options.join(",")}`);
-      },
-    });
-    const link = {
-      code: "abc1234",
-      createdAt: new Date(),
-      managerCode: "ABCDEFGHJKMNPQRS",
-      opens: 0n,
-      isDeleted: false,
-      targetUrl: "https://example.com/",
-    };
+  test.skipIf(!testRedisUrl)(
+    "counts concurrent hits, repairs missing counters, and blocks an in-flight refill after deletion",
+    async () => {
+      const client = createRedisClient(testRedisUrl as string);
+      const cache = new RedisLinkCache(client);
+      const code = crypto.randomUUID().slice(0, 7);
+      const link: Link = {
+        code,
+        createdAt: new Date(),
+        managerCode: "ABCDEFGHJKMNPQRS",
+        opens: 0n,
+        isDeleted: false,
+        targetUrl,
+      };
+      const targetKey = `url:${code}`;
+      const countKey = `opens:${code}`;
+      const deletionKey = `deleted:${code}`;
 
-    await expect(cache.getTargetUrl(link.code)).resolves.toBe(link.targetUrl);
-    await cache.repair(link);
-    await cache.incrementOpens(link.code);
+      try {
+        await cache.set(link);
+        const hits = await Promise.all(
+          Array.from({ length: 64 }, () => cache.findTargetAndCount(code)),
+        );
+        expect(hits).toEqual(Array.from({ length: 64 }, () => ({ targetUrl })));
+        expect(await cache.getOpens(code)).toBe(64n);
 
-    expect(calls).toEqual([
-      "get:url:abc1234",
-      "set:url:abc1234:https://example.com/:",
-      "set:opens:abc1234:0:NX",
-      "incr:opens:abc1234",
-    ]);
-  });
+        await client.del(countKey);
+        const missed = await cache.findTargetAndCount(code);
+        if (!("missedAt" in missed)) throw new Error("Expected a cache miss");
+        link.opens = 9007199254740993n;
+        expect(await cache.repairAndCount(link, missed.missedAt - 60)).toBe(
+          false,
+        );
+        expect(await cache.repairAndCount(link, missed.missedAt)).toBe(true);
+        expect(await cache.getOpens(code)).toBe(9007199254740994n);
 
-  test("repairs a missing counter from the durable count", async () => {
-    const writes: string[] = [];
-    const cache = new RedisLinkCache({
-      del: async () => 0,
-      get: async () => null,
-      incr: async () => 1,
-      set: async (key, value, ...options) => {
-        writes.push(`${key}:${value}:${options.join(",")}`);
-      },
-    });
-
-    await cache.repair({
-      code: "abc1234",
-      createdAt: new Date(),
-      managerCode: "ABCDEFGHJKMNPQRS",
-      opens: 2147483648n,
-      isDeleted: false,
-      targetUrl: "https://example.com/",
-    });
-
-    expect(writes).toContain("opens:abc1234:2147483648:NX");
-  });
+        await client.del(targetKey);
+        const databaseRead = Promise.withResolvers<void>();
+        const releaseSnapshot = Promise.withResolvers<Link>();
+        const pending = resolveLink(code, {
+          linkCache: cache,
+          linkRepository: {
+            create: async () => undefined,
+            findByCode: async () => {
+              databaseRead.resolve();
+              return releaseSnapshot.promise;
+            },
+            softDelete: async () => true,
+          },
+        });
+        await Promise.race([databaseRead.promise, pending]);
+        try {
+          await cache.invalidateDeletedLink(code);
+          await clearLinkCache(client, code);
+        } finally {
+          releaseSnapshot.resolve(link);
+        }
+        expect(await pending).toEqual({
+          source: "database",
+          targetUrl,
+          cacheUpdated: false,
+        });
+        expect(await client.get(targetKey)).toBeNull();
+        expect(await client.get(countKey)).toBeNull();
+        expect(await client.get(deletionKey)).toBe("1");
+      } finally {
+        try {
+          await client.del(targetKey, countKey, deletionKey);
+        } finally {
+          client.close();
+        }
+      }
+    },
+  );
 });

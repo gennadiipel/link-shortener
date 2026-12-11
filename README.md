@@ -19,33 +19,26 @@ A frontend part is a React app, which uses a Tailwind and tools from a Tanstack 
 
 ### Backend
 
-A backend part is written in TypeScript and runs on Bun with Fastify. OpenResty is the public reverse proxy and resolves Redis cache hits before traffic reaches Bun.
+Fastify runs on Bun and serves the management API and short-link redirects.
 
-### Local reverse proxy
+### Local development
 
-`bun run infra:up` starts the production-like Docker Compose stack. OpenResty
-is available on port `8080`: `/api/` proxies to the Bun API, `/client/` serves
-the React SPA, and a seven-character short code at `/{code}` is read from Redis
-and redirected directly. Cache misses and Redis outages fall back internally to
-the API, which resolves Postgres, repairs Redis, and returns either `302` or
-`404`. Other paths temporarily return a `302` redirect to Google.
+Run `bun run env:setup` once, then start Postgres and Redis with
+`bun run infra:dev:up`. Apply migrations with `bun run db:migrate` and start
+both app watchers with `bun run dev`. The React app runs at
+`http://localhost:3000/`, Fastify at `http://localhost:8080/api/hello`, and
+short links at `http://localhost:8080/{code}`.
 
-For hot reload, run `bun run infra:dev:up` once, then run `bun run dev:proxy`. The
-OpenResty development proxy continues to serve `http://localhost:8080`, while
-the API and client run from the host with file watching.
-
-The development proxy uses port `8080` and keeps the OpenResty read path.
-For API debugging, call `http://localhost:8000/links/{code}/redirect` directly
-while the Bun watcher is running. The proxy is configured for 8,192 worker
-connections so high-concurrency local tests do not hit the stock OpenResty
-1,024-connection limit.
+Use `bun run infra:up` for a containerized API on the same origin. Run
+`bun run dev:client` separately for the frontend. Stop Compose services with
+`bun run infra:down`. See [environment configuration](docs/environment.md)
+for updating an existing `.env.dev`.
 
 ### Read-path load test
 
-The read-path k6 scenario creates and warms one short link, then measures only
-the OpenResty `302` response. It does not follow the destination URL, so remote
-site latency is excluded. Install [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/),
-start the production-like stack, migrate the database, then run:
+The k6 scenario creates and warms short links, then measures each `302`
+response without following its destination. After installing [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/),
+use the commands below to start the containerized API and run the smoke test.
 
 ```sh
 bun run infra:up
@@ -53,33 +46,37 @@ bun run db:migrate
 bun run load:read:smoke
 ```
 
-`bun run load:read` defaults to 100 requests per second for 30 seconds. Tune it
-with environment variables such as `READ_PATH_RATE`, `READ_PATH_DURATION`,
-`READ_PATH_PRE_ALLOCATED_VUS`, and `READ_PATH_MAX_VUS`. Local Docker results
-are a development baseline only. To assess the architecture target of 50k RPS
-and p50 below 1 ms, use dedicated production-like infrastructure and one or
-more external load generators, for example:
+`bun run load:read` defaults to 100 requests per second for 30 seconds with one
+warmed link. The command below exercises one link at 5,000 RPS. Repeat with
+`READ_PATH_LINK_COUNT=1000` to exercise a wider set.
 
 ```sh
-READ_PATH_RATE=50000 READ_PATH_PRE_ALLOCATED_VUS=500 READ_PATH_MAX_VUS=5000 \
+READ_PATH_RATE=5000 READ_PATH_PRE_ALLOCATED_VUS=500 READ_PATH_MAX_VUS=500 \
 READ_PATH_P50_MS=1 READ_PATH_P95_MS=5 bun run load:read
 ```
 
+The script reports p50, p95, and p99 and checks for failed redirects and
+dropped iterations. Use the same script and workload against the OpenResty
+baseline at `53a1959`. For its direct Bun API, publish port `8000` and
+set `BASE_URL` to that origin, `READ_PATH_CREATE_PATH=/links`, and
+`READ_PATH_REDIRECT_PATH='/links/{code}/redirect'`. Local results measure
+relative performance. The 50,000 RPS goal requires a separate capacity test.
+
 ### Data storage
 
-Links will be persistently stored in Postgres and added to Redis cache. Redis cache will be also responsible for counting link opens for analytics. Every minute counters will be updated in Postgres.
-
 New links are written to Postgres first, then cached as `url:{code}` and
-`opens:{code}` in Redis. OpenResty keeps hot immutable targets in a bounded
-shared-memory L1 cache with a 60-second target lifetime. A cold L1 lookup atomically reads Redis and increments
-the Redis counter in one operation; L1 hits redirect without network I/O and
-aggregate counter increments for asynchronous Redis flushes. Every minute the
-API scans cumulative Redis counters and raises Postgres counts to the latest
-snapshot. A failed update retries on the next pass without clearing Redis.
-The count is eventually consistent and best effort: proxy or Redis crashes can
-lose increments that have not reached durable storage. The API repairs Redis
-misses from Postgres, and a temporary cache or analytics failure does not
-prevent resolution of a durable link.
+`opens:{code}` in Redis. A warm redirect gets the target and increments its
+counter atomically in one Redis command. For a cache miss, Bun resolves the
+link from Postgres and repairs Redis when available. Repair seeds missing
+counters from Postgres and preserves existing counts. Deleting a link clears
+the target and counter and briefly marks the code to prevent an in-flight
+repair from restoring it.
+
+Every minute the API scans cumulative Redis counters and raises Postgres
+counts to the latest snapshot. A failed update retries on the next pass.
+Analytics are eventually consistent and best effort. A Redis outage can lose
+increments that have yet to reach Postgres, while durable links can still
+resolve.
 
 ## Workspace packages
 
@@ -104,16 +101,15 @@ bun run cli cache:clear abc1234
 
 `link:delete` removes the Postgres row and both Redis keys. `link:soft-delete`
 keeps the row with `is_deleted = true`, captures the current Redis opens count,
-and clears Redis; deleted links return `404` after OpenResty's target entry
-expires. `cache:clear` only removes the two Redis keys. Its purge is one-time:
-pending OpenResty increments or later reads can recreate them. Redis failures
-make delete commands fail so they can be retried.
+and clears Redis. Later requests to deleted links return `404`. `cache:clear`
+removes the target and counter, which the API can rebuild from Postgres. Redis
+failures make delete commands fail so they can be retried.
 
 `POST /api/links` accepts `{ "targetUrl": "https://example.com" }` and returns
 the new public short URL plus a manager code. Store the manager code when it is
 returned: the client saves the result in session storage and opens
-`/dashboard/<short-code>?secretCode=<private-edit-code>` (under `/client/` when
-using the proxy). Both manage-link forms open this same route.
+`/dashboard/<short-code>?secretCode=<private-edit-code>`. Both manage-link
+forms open this same route.
 
 `GET /api/links/<short-code>/dashboard?secretCode=<private-edit-code>` checks the credentials
 against a Postgres link and returns `{ shortUrl, targetUrl, opens, isDeleted }`.
@@ -131,8 +127,8 @@ then refreshes the dashboard in place. The API preserves the greater persisted
 or cached click count and clears both Redis keys. A failed count read stops
 before deletion; failed cache cleanup can be retried with the same credentials,
 including after the row has been marked deleted. Successful deletion returns
-`204`; the proxy's existing target cache may continue redirecting for up to
-60 seconds. Rows and their dashboard credentials remain stored.
+`204`. Later requests to the short link return `404`. Rows and their dashboard
+credentials remain stored.
 
 ## Architecture diagrams
 
@@ -141,43 +137,28 @@ including after the row has been marked deleted. Successful deletion returns
 ```mermaid
 sequenceDiagram
   actor User
-  participant Client
-  participant Nginx
-  participant Redis
   participant Bun
+  participant Redis
   participant Postgres
 
-  User->>Client: Opens a short link
-  Client->>Nginx: GET /abc1234
-
-  opt OpenResty L1 hit
-    Nginx->>Nginx: Increment shared-memory opens
-    Nginx-->>Client: 302 Redirect
-  end
-
-  opt L1 miss, Redis hit
-    Nginx->>Redis: Atomic GET url and INCR opens
-    Redis-->>Nginx: Target URL
-    Nginx-->>Client: 302 Redirect
-  end
-
-  opt Redis miss or outage
-    Nginx->>Bun: Resolve short code
-    Bun->>Postgres: Query link
+  User->>Bun: GET /abc1234
+  Bun->>Redis: Look up target and count atomically
+  alt Redis hit
+    Redis-->>Bun: Target URL
+    Bun-->>User: 302 Redirect
+  else Redis miss or outage
+    Bun->>Postgres: Look up active link
     Postgres-->>Bun: Link or not found
-    Bun->>Redis: Repair cache and increment opens if available
-    Bun-->>Client: 302 Redirect or 404
+    opt Link found after a Redis miss
+      Bun->>Redis: Repair and count unless invalidated
+    end
+    Bun-->>User: 302 Redirect or 404
   end
 
-  opt Every second
-    Nginx-)Redis: INCRBY pending L1 opens
-  end
-
-  opt Sync counters to Postgres every 1 minute
+  opt Every minute
     Bun->>Redis: SCAN opens:* and MGET snapshots
     Redis-->>Bun: Cumulative opens per code
     Bun->>Postgres: SET opens = GREATEST(opens, snapshot)
-    Postgres-->>Bun: OK
   end
 ```
 
@@ -185,30 +166,23 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-  Actor User
+  actor User
   participant Client
-  participant Nginx
+  participant Bun
+  participant Postgres
   participant Redis
-  participant NodeJS
-  participant PostgresDB
 
   User->>Client: Enters target URL
-  Client->>Nginx: POST /links { targetUrl }
-  Nginx->>NodeJS: POST /links { targetUrl }
-  NodeJS->>NodeJS: Validate target URL
-
+  Client->>Bun: POST /api/links { targetUrl }
+  Bun->>Bun: Validate target URL
   alt Valid target URL
-    NodeJS->>NodeJS: Generate short code abc
-    NodeJS->>PostgresDB: INSERT link abc -> target URL
-    PostgresDB-->>NodeJS: Created link
-    NodeJS-)Redis: SET url:abc Target URL
-    NodeJS-)Redis: SET opens:abc 0
-    NodeJS-->>Nginx: 201 Created /abc
-    Nginx-->>Client: 201 Created /abc
+    Bun->>Postgres: Insert link and manager credentials
+    Postgres-->>Bun: Created link
+    Bun->>Redis: Populate target and opens count
+    Bun-->>Client: 201 Created
     Client-->>User: Shows short link
   else Invalid target URL
-    NodeJS-->>Nginx: 400 Bad Request
-    Nginx-->>Client: 400 Bad Request
+    Bun-->>Client: 400 Bad Request
     Client-->>User: Shows validation error
   end
 ```
@@ -221,24 +195,21 @@ sequenceDiagram
   participant CLI
   participant Redis
   participant Postgres
-  participant OpenResty
 
   Operator->>CLI: link:delete abc1234
   CLI->>Postgres: DELETE link by code
-  CLI->>Redis: DEL url and opens keys
+  CLI->>Redis: Purge link and mark deletion
   CLI-->>Operator: Deleted or already absent
 
   Operator->>CLI: link:soft-delete abc1234
   CLI->>Redis: GET current opens count
   CLI->>Postgres: Set is_deleted and retain latest opens
-  CLI->>Redis: DEL url and opens keys
+  CLI->>Redis: Purge link and mark deletion
   CLI-->>Operator: Soft-deleted
 
   Operator->>CLI: cache:clear abc1234
   CLI->>Redis: DEL url and opens keys
   CLI-->>Operator: Cache cleared
-
-  Note over OpenResty: Hot targets expire within 60 seconds
 ```
 
 ### Testing

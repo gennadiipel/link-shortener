@@ -12,6 +12,6 @@ export async function softDeleteManagedLink(
   const cachedOpens = await dependencies.linkCache.getOpens(code);
   if (!(await dependencies.linkRepository.softDelete(code, cachedOpens)))
     return false;
-  await dependencies.linkCache.clear(code);
+  await dependencies.linkCache.invalidateDeletedLink(code);
   return true;
 }

@@ -6,31 +6,29 @@ Run `bun run env:setup` once after cloning. It copies the safe values in
 `.env.example` to the ignored `.env.dev` file and creates app-level `.env`
 symlinks. Edit `.env.dev` for local overrides; never commit it.
 
-Use `bun run infra:up` to build and start Postgres, Redis, the Bun API, and
-Nginx with `.env.dev`. The proxy is available at:
-
-- `http://localhost:8080/api/hello`
-- `http://localhost:8080/client/`
-- `http://localhost:8080/<short-code>` (redirects a stored short link)
-
-For direct application development without Nginx, use `bun run dev` or one of
-the app-specific development commands. The direct client runs at
-`http://localhost:3000/`; the proxied client runs below `/client/`.
-
-## Development with Nginx and hot reload
-
-Run the following in separate terminals:
+These commands start the data services and run both app watchers on the host.
 
 ```sh
 bun run infra:dev:up
-bun run dev:proxy
+bun run db:migrate
+bun run dev
 ```
 
-The first command starts Postgres, Redis, and a lightweight Nginx development
-proxy. The second starts Vite and the Bun API watcher on the host. Open
-`http://localhost:8080/client/`: Vite handles client hot reload and Bun restarts
-the API after changes, while Nginx continues to route `/api/`, `/client/`, and
-short-link redirects. Stop infrastructure with `bun run infra:down`.
+The frontend is available at `http://localhost:3000/`. Bun serves
+`http://localhost:8080/api/hello` and `http://localhost:8080/<short-code>`.
+To run the API in Compose, use `bun run infra:up` instead of starting the
+host API and run `bun run dev:client` for Vite. Stop the Compose services with
+`bun run infra:down`.
+
+Use the following values in an existing `.env.dev` to match the direct API setup.
+
+```dotenv
+API_PORT=8080
+CLIENT_ORIGIN=http://localhost:3000
+PUBLIC_BASE_URL=http://localhost:8080
+VITE_API_URL=http://localhost:8080/api
+VITE_APP_BASE_PATH=/
+```
 
 ## Database and operational CLI
 
@@ -46,12 +44,11 @@ bun run cli cache:clear abc1234
 
 The CLI is an extensible home for operational commands. The link creation
 command writes to Postgres and Redis. The HTTP API also creates links with
-`POST /links`; the API syncs Redis open counts to Postgres every minute.
+`POST /api/links`; the API syncs Redis open counts to Postgres every minute.
 
 `PUBLIC_BASE_URL` is the public short-link origin used by the create-link API.
-For local Nginx it is `http://localhost:8080`; production must set it to the
-public HTTPS origin. When updating an existing `.env.dev`, add this value
-manually because `bun run env:setup` never overwrites local environment files.
+The local value is `http://localhost:8080`. `bun run env:setup` preserves
+existing environment files.
 
 ## Production
 

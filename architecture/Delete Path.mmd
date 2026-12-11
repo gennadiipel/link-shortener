@@ -3,21 +3,18 @@ sequenceDiagram
   participant CLI
   participant Redis
   participant Postgres
-  participant OpenResty
 
   Operator->>CLI: link:delete abc1234
   CLI->>Postgres: DELETE link by code
-  CLI->>Redis: DEL url and opens keys
+  CLI->>Redis: Purge link and mark deletion
   CLI-->>Operator: Deleted or already absent
 
   Operator->>CLI: link:soft-delete abc1234
   CLI->>Redis: GET current opens count
   CLI->>Postgres: Set is_deleted and retain latest opens
-  CLI->>Redis: DEL url and opens keys
+  CLI->>Redis: Purge link and mark deletion
   CLI-->>Operator: Soft-deleted
 
   Operator->>CLI: cache:clear abc1234
   CLI->>Redis: DEL url and opens keys
   CLI-->>Operator: Cache cleared
-
-  Note over OpenResty: Hot targets expire within 60 seconds

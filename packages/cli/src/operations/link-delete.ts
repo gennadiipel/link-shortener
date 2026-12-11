@@ -1,4 +1,4 @@
-import { clearLinkCache, createRedisClient } from "@lapinamk-ls/cache";
+import { createRedisClient, RedisLinkCache } from "@lapinamk-ls/cache";
 import { createDatabase, KyselyLinkRepository } from "@lapinamk-ls/database";
 import type { CliOptions } from "../types";
 
@@ -11,7 +11,7 @@ export async function hardDeleteLink(
 
   try {
     const deleted = await new KyselyLinkRepository(database).hardDelete(code);
-    await clearLinkCache(redisClient, code);
+    await new RedisLinkCache(redisClient).invalidateDeletedLink(code);
     console.log(
       deleted
         ? `Deleted link ${code}.`

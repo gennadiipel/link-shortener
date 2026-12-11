@@ -33,14 +33,11 @@ const app = createHttpApp(
     },
     linkCache: {
       getOpens: async () => undefined,
-      clear: async () => {},
-      getTargetUrl: async () => {
+      invalidateDeletedLink: async () => {},
+      findTargetAndCount: async () => {
         throw new Error("Dashboard must not use Redis");
       },
-      incrementOpens: async () => {
-        throw new Error("Dashboard must not count as a click");
-      },
-      repair: async () => {
+      repairAndCount: async () => {
         throw new Error("Dashboard must not repair Redis");
       },
       set: async () => {

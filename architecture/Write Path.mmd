@@ -1,27 +1,20 @@
 sequenceDiagram
-  Actor User
+  actor User
   participant Client
-  participant Nginx
+  participant Bun
+  participant Postgres
   participant Redis
-  participant NodeJS
-  participant PostgresDB
 
   User->>Client: Enters target URL
-  Client->>Nginx: POST /links { targetUrl }
-  Nginx->>NodeJS: POST /links { targetUrl }
-  NodeJS->>NodeJS: Validate target URL
-
+  Client->>Bun: POST /api/links { targetUrl }
+  Bun->>Bun: Validate target URL
   alt Valid target URL
-    NodeJS->>NodeJS: Generate short code abc
-    NodeJS->>PostgresDB: INSERT link abc -> target URL
-    PostgresDB-->>NodeJS: Created link
-    NodeJS-)Redis: SET url:abc Target URL
-    NodeJS-)Redis: SET opens:abc 0
-    NodeJS-->>Nginx: 201 Created /abc
-    Nginx-->>Client: 201 Created /abc
+    Bun->>Postgres: Insert link and manager credentials
+    Postgres-->>Bun: Created link
+    Bun->>Redis: Populate target and opens count
+    Bun-->>Client: 201 Created
     Client-->>User: Shows short link
   else Invalid target URL
-    NodeJS-->>Nginx: 400 Bad Request
-    Nginx-->>Client: 400 Bad Request
+    Bun-->>Client: 400 Bad Request
     Client-->>User: Shows validation error
   end

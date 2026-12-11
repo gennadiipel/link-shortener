@@ -56,7 +56,7 @@ jobs:
       - name: Build
         run: bun run build
 
-      - name: Start reverse-proxy stack
+      - name: Start Bun API and data services
         run: docker compose --env-file .env.dev --profile stack up --build --wait
 
       - name: Migrate database and create a link
@@ -65,35 +65,53 @@ jobs:
           bun run cli link:create https://example.com
           docker compose --env-file .env.dev exec -T postgres psql -U link_shortener -d link_shortener -tAc "SELECT count(*) FROM links WHERE target_url = 'https://example.com/'" | grep '^1$'
 
-      - name: Create a link through the API
+      - name: Test Redis redirect operations
+        run: TEST_REDIS_URL=redis://localhost:6379 bun test packages/cache/test/redis-link-cache.test.ts
+
+      - name: Smoke test public redirects and the management API
         run: |
+          redis_cli() {
+            docker compose --env-file .env.dev exec -T redis redis-cli --raw "$@"
+          }
+          curl --fail --silent --show-error http://localhost:8080/api/hello
           creation_response=$(curl --fail --silent --show-error --request POST http://localhost:8080/api/links --header 'content-type: application/json' --data '{"targetUrl":"https://example.net"}')
-          printf '%s' "$creation_response" | grep -E '"secretCode":"[A-HJ-KM-NP-Z2-9]{4}(-[A-HJ-KM-NP-Z2-9]{4}){3}".*"shortUrl":"http://localhost:8080/[a-z0-9]{7}"'
-          short_code=$(printf '%s' "$creation_response" | sed -n 's/.*"shortUrl":"http:\/\/localhost:8080\/\([a-z0-9]\{7\}\)".*/\1/p')
-          test -n "$short_code"
+          short_url=$(printf '%s' "$creation_response" | jq -er '.shortUrl | select(test("^http://localhost:8080/[a-z0-9]{7}$"))')
+          secret_code=$(printf '%s' "$creation_response" | jq -er '.secretCode | select(test("^[A-HJ-KM-NP-Z2-9]{4}(-[A-HJ-KM-NP-Z2-9]{4}){3}$"))')
+          short_code=${short_url##*/}
+          management_url="http://localhost:8080/api/links/$short_code"
           docker compose --env-file .env.dev exec -T postgres psql -U link_shortener -d link_shortener -tAc "SELECT count(*) FROM links WHERE target_url = 'https://example.net/' AND manager_code IS NOT NULL" | grep '^1$'
-          docker compose --env-file .env.dev exec -T redis redis-cli --raw GET "url:$short_code" | grep '^https://example.net/$'
-          docker compose --env-file .env.dev exec -T redis redis-cli --raw GET "opens:$short_code" | grep '^0$'
-          redirect_headers=$(curl --silent --show-error --dump-header - --output /dev/null "http://localhost:8080/$short_code" | tr -d '\r')
+          test "$(redis_cli GET "url:$short_code")" = https://example.net/
+          test "$(redis_cli GET "opens:$short_code")" = 0
+          redirect_headers=$(curl --silent --show-error --dump-header - --output /dev/null "$short_url" | tr -d '\r')
           printf '%s\n' "$redirect_headers" | grep -E '^HTTP/.* 302'
-          printf '%s\n' "$redirect_headers" | grep '^Location: https://example.net/$'
-          docker compose --env-file .env.dev exec -T redis redis-cli --raw GET "opens:$short_code" | grep '^1$'
-          # Clear OpenResty's in-process L1 before verifying the Redis-miss
-          # fallback path.
-          docker compose --env-file .env.dev restart nginx
-          docker compose --env-file .env.dev exec -T nginx wget -q -O /dev/null http://127.0.0.1/client/
-          docker compose --env-file .env.dev exec -T redis redis-cli DEL "url:$short_code" | grep '^1$'
-          curl --silent --show-error --dump-header - --output /dev/null "http://localhost:8080/$short_code" | tr -d '\r' | grep -E '^HTTP/.* 302'
-          docker compose --env-file .env.dev exec -T redis redis-cli --raw GET "url:$short_code" | grep '^https://example.net/$'
-          docker compose --env-file .env.dev exec -T redis redis-cli --raw GET "opens:$short_code" | grep '^2$'
-          curl --silent --show-error --dump-header - --output /dev/null http://localhost:8080/zzzzzzz | tr -d '\r' | grep -E '^HTTP/.* 404'
+          printf '%s\n' "$redirect_headers" | grep -i '^location: https://example.net/$'
+          printf '%s\n' "$redirect_headers" | grep -i '^cache-control: no-store$'
+          test "$(redis_cli GET "opens:$short_code")" = 1
+          test "$(redis_cli DEL "url:$short_code")" = 1
+          test "$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$short_url")" = 302
+          test "$(redis_cli GET "url:$short_code")" = https://example.net/
+          test "$(redis_cli GET "opens:$short_code")" = 2
+          curl --fail --silent --show-error "$management_url/dashboard?secretCode=$secret_code" | jq -e '.isDeleted == false'
+          test "$(curl --silent --show-error --request DELETE --output /dev/null --write-out '%{http_code}' "$management_url?secretCode=$secret_code")" = 204
+          test "$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$short_url")" = 404
+          curl --fail --silent --show-error "$management_url/dashboard?secretCode=$secret_code" | jq -e '.isDeleted and .opens == "2"'
 
-      - name: Smoke test reverse proxy
+      - name: Smoke test Postgres fallback and Redis recovery
         run: |
-          curl --fail --show-error http://localhost:8080/api/hello
-          curl --fail --show-error http://localhost:8080/client/
-          curl --silent --show-error --dump-header - --output /dev/null http://localhost:8080/short-code | tr -d '\r' | grep --ignore-case '^location: https://www.google.com/$'
+          docker compose --env-file .env.dev stop redis
+          short_url=$(curl --fail --silent --show-error --max-time 3 --request POST http://localhost:8080/api/links --header 'content-type: application/json' --data '{"targetUrl":"https://example.org"}' | jq -er '.shortUrl')
+          short_code=${short_url##*/}
+          test "$(curl --silent --show-error --max-time 3 --output /dev/null --write-out '%{http_code}' "$short_url")" = 302
+          docker compose --env-file .env.dev up --wait redis
+          for attempt in 1 2 3 4 5; do
+            test "$(curl --silent --show-error --max-time 3 --output /dev/null --write-out '%{http_code}' "$short_url")" = 302
+            if [ "$(docker compose --env-file .env.dev exec -T redis redis-cli --raw GET "url:$short_code")" = https://example.org/ ]; then
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
 
-      - name: Stop reverse-proxy stack
+      - name: Stop local stack
         if: always()
         run: docker compose --env-file .env.dev --profile stack down --volumes --remove-orphans

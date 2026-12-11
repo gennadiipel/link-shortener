@@ -11,10 +11,11 @@ const storedLink: Link = {
   isDeleted: false,
   targetUrl: "https://example.com/",
 };
-let cacheFails = false;
+let lookupFails = false;
+let repairFails = false;
 let foundLink: Link | undefined = storedLink;
 const repairedCodes: string[] = [];
-const incrementedCodes: string[] = [];
+const lookedUpCodes: string[] = [];
 
 const linkRepository: LinkRepository = {
   softDelete: async () => false,
@@ -23,19 +24,20 @@ const linkRepository: LinkRepository = {
 };
 const linkCache: LinkCache = {
   getOpens: async () => undefined,
-  clear: async () => {},
-  getTargetUrl: async () => undefined,
-  incrementOpens: async (code) => {
-    if (cacheFails) {
+  invalidateDeletedLink: async () => {},
+  findTargetAndCount: async (code) => {
+    lookedUpCodes.push(code);
+    if (lookupFails) {
       throw new Error("Redis unavailable");
     }
-    incrementedCodes.push(code);
+    return { missedAt: 1 };
   },
-  repair: async (link) => {
-    if (cacheFails) {
+  repairAndCount: async (link) => {
+    if (repairFails) {
       throw new Error("Redis unavailable");
     }
     repairedCodes.push(link.code);
+    return true;
   },
   set: async () => {},
 };
@@ -56,25 +58,24 @@ afterAll(async () => {
   await app.close();
 });
 
-describe("GET /links/:code/redirect", () => {
+describe("GET /:code", () => {
   test("repairs cache and redirects a stored link", async () => {
     const response = await app.inject({
       method: "GET",
-      url: "/links/abc1234/redirect",
+      url: "/abc1234",
     });
 
     expect(response.statusCode).toBe(302);
     expect(response.headers.location).toBe("https://example.com/");
     expect(response.headers["cache-control"]).toBe("no-store");
     expect(repairedCodes).toContain("abc1234");
-    expect(incrementedCodes).toContain("abc1234");
   });
 
   test("returns 404 for an unknown code", async () => {
     foundLink = undefined;
     const response = await app.inject({
       method: "GET",
-      url: "/links/missing0/redirect",
+      url: "/missing",
     });
     foundLink = storedLink;
 
@@ -83,14 +84,41 @@ describe("GET /links/:code/redirect", () => {
   });
 
   test("redirects when Redis repair fails", async () => {
-    cacheFails = true;
+    repairFails = true;
     const response = await app.inject({
       method: "GET",
-      url: "/links/abc1234/redirect",
+      url: "/abc1234",
     });
-    cacheFails = false;
+    repairFails = false;
 
     expect(response.statusCode).toBe(302);
     expect(response.headers.location).toBe("https://example.com/");
+  });
+
+  test("redirects when Redis lookup fails", async () => {
+    lookupFails = true;
+    const response = await app.inject({ url: "/abc1234" });
+    lookupFails = false;
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe(storedLink.targetUrl);
+  });
+
+  test("rejects malformed codes before reading storage", async () => {
+    const response = await app.inject({ url: "/ABC1234" });
+    expect(response.statusCode).toBe(404);
+    expect(lookedUpCodes).not.toContain("ABC1234");
+  });
+
+  test("supports HEAD and the existing direct redirect paths", async () => {
+    const head = await app.inject({ method: "HEAD", url: "/abc1234" });
+    expect(head.statusCode).toBe(302);
+    expect(head.headers.location).toBe(storedLink.targetUrl);
+    expect(head.body).toBe("");
+    for (const prefix of ["", "/api"]) {
+      const response = await app.inject({
+        url: `${prefix}/links/abc1234/redirect`,
+      });
+      expect(response.statusCode).toBe(302);
+    }
   });
 });

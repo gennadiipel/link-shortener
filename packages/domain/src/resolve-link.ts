@@ -15,14 +15,17 @@ export async function resolveLink(
   code: string,
   dependencies: ResolveLinkDependencies,
 ): Promise<ResolveLinkResult> {
+  let missedAt: number | undefined;
   try {
-    const targetUrl = await dependencies.linkCache.getTargetUrl(code);
-
-    if (targetUrl) {
-      await dependencies.linkCache.incrementOpens(code);
-
-      return { cacheUpdated: true, source: "cache", targetUrl };
+    const cached = await dependencies.linkCache.findTargetAndCount(code);
+    if ("targetUrl" in cached) {
+      return {
+        cacheUpdated: true,
+        source: "cache",
+        targetUrl: cached.targetUrl,
+      };
     }
+    missedAt = cached.missedAt;
   } catch {
     // Redis is a best-effort cache. Resolve the durable link below.
   }
@@ -33,20 +36,16 @@ export async function resolveLink(
     return { cacheUpdated: false, source: "not-found", targetUrl: undefined };
   }
 
-  try {
-    await dependencies.linkCache.repair(link);
-    await dependencies.linkCache.incrementOpens(link.code);
-
-    return {
-      cacheUpdated: true,
-      source: "database",
-      targetUrl: link.targetUrl,
-    };
-  } catch {
-    return {
-      cacheUpdated: false,
-      source: "database",
-      targetUrl: link.targetUrl,
-    };
+  let cacheUpdated = false;
+  if (missedAt !== undefined) {
+    try {
+      cacheUpdated = await dependencies.linkCache.repairAndCount(
+        link,
+        missedAt,
+      );
+    } catch {
+      // The durable target can still be returned when a cache write fails.
+    }
   }
+  return { cacheUpdated, source: "database", targetUrl: link.targetUrl };
 }

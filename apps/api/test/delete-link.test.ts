@@ -30,12 +30,12 @@ const app = createHttpApp(
       },
     },
     linkCache: {
-      getTargetUrl: async () => (cleared ? undefined : link.targetUrl),
+      findTargetAndCount: async () =>
+        cleared ? { missedAt: 1 } : { targetUrl: link.targetUrl },
       getOpens: async () => (cleared ? undefined : 30n),
-      incrementOpens: async () => {},
-      repair: async () => {},
+      repairAndCount: async () => true,
       set: async () => {},
-      clear: async () => {
+      invalidateDeletedLink: async () => {
         if (failClear) throw new Error("Redis unavailable");
         cleared = true;
       },
@@ -58,9 +58,10 @@ afterAll(() => app.close());
 
 describe("DELETE /links/:code", () => {
   test("retains the row and dashboard, clears the redirect, and is retryable", async () => {
+    expect((await app.inject({ url: "/abc1234" })).statusCode).toBe(302);
     const response = await app.inject({
       method: "DELETE",
-      url: `/links/abc1234?${credentials}`,
+      url: `/api/links/abc1234?${credentials}`,
     });
     expect(response.statusCode).toBe(204);
     expect(response.body).toBe("");
@@ -69,7 +70,7 @@ describe("DELETE /links/:code", () => {
     expect(link.opens).toBe(30n);
     expect(cleared).toBe(true);
     const dashboard = await app.inject({
-      url: `/links/abc1234/dashboard?${credentials}`,
+      url: `/api/links/abc1234/dashboard?${credentials}`,
     });
     expect(dashboard.statusCode).toBe(200);
     expect(dashboard.json()).toEqual({
@@ -78,9 +79,7 @@ describe("DELETE /links/:code", () => {
       opens: "30",
       isDeleted: true,
     });
-    expect(
-      (await app.inject({ url: "/links/abc1234/redirect" })).statusCode,
-    ).toBe(404);
+    expect((await app.inject({ url: "/abc1234" })).statusCode).toBe(404);
     expect(
       (
         await app.inject({
@@ -128,7 +127,7 @@ describe("DELETE /links/:code", () => {
   test("permits cross-origin browser DELETE requests", async () => {
     const response = await app.inject({
       method: "OPTIONS",
-      url: "/links/abc1234",
+      url: "/api/links/abc1234",
       headers: {
         origin: "http://localhost:3000",
         "access-control-request-method": "DELETE",
