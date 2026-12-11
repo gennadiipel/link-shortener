@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { linkUrl } from "./link-url";
 
 const dashboardSchema = z.object({
   shortUrl: z.url(),
@@ -25,7 +26,7 @@ export async function getDashboard(
   } = {},
 ): Promise<LinkDashboard> {
   const response = await (options.fetchRequest ?? fetch)(
-    `${baseUrl.replace(/\/+$/, "")}/links/${encodeURIComponent(code)}/dashboard?${new URLSearchParams({ secretCode })}`,
+    `${linkUrl(baseUrl, code)}/dashboard?${new URLSearchParams({ secretCode })}`,
     {
       cache: "no-store",
       signal: options.signal,

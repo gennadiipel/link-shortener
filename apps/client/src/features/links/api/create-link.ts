@@ -1,6 +1,7 @@
 import { normalizeManagerCode } from "@lapinamk-ls/domain";
 import { z } from "zod";
 import { parseShortLinkCode } from "../dashboard-location";
+import { linkUrl } from "./link-url";
 
 const createdLinkSchema = z.object({
   shortUrl: z.url().refine((value) => !!parseShortLinkCode(value)),
@@ -23,7 +24,7 @@ export async function createShortLink(
 ): Promise<CreatedLink> {
   let response: Response;
   try {
-    response = await fetchRequest(`${baseUrl.replace(/\/+$/, "")}/links`, {
+    response = await fetchRequest(linkUrl(baseUrl), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ targetUrl }),

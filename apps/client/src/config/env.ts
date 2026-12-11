@@ -1,11 +1,7 @@
 import { z } from "zod";
 
 const clientEnvSchema = z.object({
-  VITE_API_URL: z.union([z.url(), z.literal("/api")]),
-  VITE_APP_BASE_PATH: z
-    .string()
-    .regex(/^\/.+\/$|^\/$/)
-    .default("/"),
+  VITE_API_URL: z.url({ protocol: /^https?$/ }),
 });
 
 const result = clientEnvSchema.safeParse(import.meta.env);

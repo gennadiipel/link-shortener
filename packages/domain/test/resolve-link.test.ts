@@ -23,64 +23,18 @@ function cacheWith(overrides: Partial<LinkCache> = {}): LinkCache {
   return {
     getOpens: async () => undefined,
     clear: async () => {},
-    getTargetUrl: async () => undefined,
-    incrementOpens: async () => {},
-    repair: async () => {},
+    repairAndCount: async () => {},
     set: async () => {},
     ...overrides,
   };
 }
 
 describe("resolveLink", () => {
-  test("never repairs or redirects a deleted database row", async () => {
-    const result = await resolveLink(link.code, {
-      linkRepository: repositoryWith({ ...link, isDeleted: true }),
-      linkCache: cacheWith({
-        repair: async () => {
-          throw new Error("Deleted targets must not be cached");
-        },
-        incrementOpens: async () => {
-          throw new Error("Deleted targets must not be counted");
-        },
-      }),
-    });
-    expect(result.source).toBe("not-found");
-    expect(result.targetUrl).toBeUndefined();
-  });
-  test("returns a Redis hit without querying the database", async () => {
-    let databaseQueried = false;
-    const result = await resolveLink("abc1234", {
-      linkCache: cacheWith({
-        getOpens: async () => undefined,
-        clear: async () => {},
-        getTargetUrl: async () => "https://cached.example/",
-      }),
-      linkRepository: {
-        softDelete: async () => false,
-        create: async () => undefined,
-        findByCode: async () => {
-          databaseQueried = true;
-          return link;
-        },
-      },
-    });
-
-    expect(result).toEqual({
-      cacheUpdated: true,
-      source: "cache",
-      targetUrl: "https://cached.example/",
-    });
-    expect(databaseQueried).toBe(false);
-  });
-
   test("repairs the cache, increments opens, and returns a stored link", async () => {
     const calls: string[] = [];
     const result = await resolveLink("abc1234", {
       linkCache: cacheWith({
-        incrementOpens: async (code) => {
-          calls.push(`increment:${code}`);
-        },
-        repair: async (storedLink) => {
+        repairAndCount: async (storedLink) => {
           calls.push(`repair:${storedLink.code}`);
         },
       }),
@@ -89,35 +43,32 @@ describe("resolveLink", () => {
 
     expect(result).toEqual({
       cacheUpdated: true,
-      source: "database",
       targetUrl: link.targetUrl,
     });
-    expect(calls).toEqual(["repair:abc1234", "increment:abc1234"]);
+    expect(calls).toEqual(["repair:abc1234"]);
   });
 
-  test("returns no link without touching the cache", async () => {
-    let cacheTouched = false;
-    const result = await resolveLink("missing0", {
-      linkCache: cacheWith({
-        repair: async () => {
-          cacheTouched = true;
-        },
-      }),
-      linkRepository: repositoryWith(undefined),
-    });
-
-    expect(result).toEqual({
-      cacheUpdated: false,
-      source: "not-found",
-      targetUrl: undefined,
-    });
-    expect(cacheTouched).toBe(false);
-  });
+  test.each([undefined, { ...link, isDeleted: true }])(
+    "skips cache repair for an absent or deleted link",
+    async (row) => {
+      let cacheTouched = false;
+      const result = await resolveLink(link.code, {
+        linkCache: cacheWith({
+          repairAndCount: async () => {
+            cacheTouched = true;
+          },
+        }),
+        linkRepository: repositoryWith(row),
+      });
+      expect(result).toEqual({ cacheUpdated: false, targetUrl: undefined });
+      expect(cacheTouched).toBe(false);
+    },
+  );
 
   test("returns a durable link when cache repair fails", async () => {
     const result = await resolveLink("abc1234", {
       linkCache: cacheWith({
-        repair: async () => {
+        repairAndCount: async () => {
           throw new Error("Redis unavailable");
         },
       }),
@@ -126,7 +77,6 @@ describe("resolveLink", () => {
 
     expect(result).toEqual({
       cacheUpdated: false,
-      source: "database",
       targetUrl: link.targetUrl,
     });
   });

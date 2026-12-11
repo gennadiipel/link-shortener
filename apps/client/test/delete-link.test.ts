@@ -7,26 +7,24 @@ import {
 } from "../src/features/links/storage/created-link";
 
 describe("delete link", () => {
-  test.each(["/api", "http://localhost:8000/"])(
-    "sends one credential-checked DELETE at %s",
-    async (baseUrl) => {
-      let requests = 0;
-      await deleteLink(
-        baseUrl,
-        "abc1234",
-        "ABCD-EFGH-JKMN-PQRS",
-        async (url, init) => {
-          requests += 1;
-          expect(url).toBe(
-            `${baseUrl.replace(/\/$/, "")}/links/abc1234?secretCode=ABCD-EFGH-JKMN-PQRS`,
-          );
-          expect(init).toEqual({ method: "DELETE", cache: "no-store" });
-          return new Response(null, { status: 204 });
-        },
-      );
-      expect(requests).toBe(1);
-    },
-  );
+  test("sends one credential-checked DELETE", async () => {
+    const baseUrl = "https://go.example.com/api";
+    let requests = 0;
+    await deleteLink(
+      baseUrl,
+      "abc1234",
+      "ABCD-EFGH-JKMN-PQRS",
+      async (url, init) => {
+        requests += 1;
+        expect(url).toBe(
+          `${baseUrl}/links/abc1234?secretCode=ABCD-EFGH-JKMN-PQRS`,
+        );
+        expect(init).toEqual({ method: "DELETE", cache: "no-store" });
+        return new Response(null, { status: 204 });
+      },
+    );
+    expect(requests).toBe(1);
+  });
   test("distinguishes invalid access from retryable failures", async () => {
     await expect(
       deleteLink(

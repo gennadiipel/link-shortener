@@ -33,9 +33,7 @@ function fixture() {
     },
   };
   const linkCache: LinkCache = {
-    getTargetUrl: async () => undefined,
-    incrementOpens: async () => {},
-    repair: async () => {},
+    repairAndCount: async () => {},
     set: async () => {},
     getOpens: async () => {
       calls.push("read");

@@ -19,63 +19,39 @@ A frontend part is a React app, which uses a Tailwind and tools from a Tanstack 
 
 ### Backend
 
-A backend part is written in TypeScript and runs on Bun with Fastify. OpenResty is the public reverse proxy and resolves Redis cache hits before traffic reaches Bun.
+A backend part is written in TypeScript and runs on Bun with Fastify. OpenResty handles public HTTP traffic. Lua serves hot redirects directly from shared memory, checks Redis on a miss, and falls back to Bun and Postgres.
 
-### Local reverse proxy
+### Local development
 
-`bun run infra:up` starts the production-like Docker Compose stack. OpenResty
-is available on port `8080`: `/api/` proxies to the Bun API, `/client/` serves
-the React SPA, and a seven-character short code at `/{code}` is read from Redis
-and redirected directly. Cache misses and Redis outages fall back internally to
-the API, which resolves Postgres, repairs Redis, and returns either `302` or
-`404`. Other paths temporarily return a `302` redirect to Google.
-
-For hot reload, run `bun run infra:dev:up` once, then run `bun run dev:proxy`. The
-OpenResty development proxy continues to serve `http://localhost:8080`, while
-the API and client run from the host with file watching.
-
-The development proxy uses port `8080` and keeps the OpenResty read path.
-For API debugging, call `http://localhost:8000/links/{code}/redirect` directly
-while the Bun watcher is running. The proxy is configured for 8,192 worker
-connections so high-concurrency local tests do not hit the stock OpenResty
-1,024-connection limit.
+Run `docker compose up --build --wait`. Open the React app at
+`http://localhost:3000`. OpenResty serves the API and short links at
+`http://localhost:8080`. The API applies migrations automatically. Run
+`docker compose down` to stop. See [environment configuration](docs/environment.md)
+for production frontend builds and local overrides.
 
 ### Read-path load test
 
-The read-path k6 scenario creates and warms one short link, then measures only
-the OpenResty `302` response. It does not follow the destination URL, so remote
-site latency is excluded. Install [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/),
-start the production-like stack, migrate the database, then run:
+With the stack running, use `bun run load:read:smoke` for a quick check.
+The k6 scenario warms one link by default and measures the redirect without
+following the destination. Set `READ_PATH_LINK_COUNT=1000` for a wider set.
+For example, to include a target expiration and the minute-long analytics cycle:
 
 ```sh
-bun run infra:up
-bun run db:migrate
-bun run load:read:smoke
-```
-
-`bun run load:read` defaults to 100 requests per second for 30 seconds. Tune it
-with environment variables such as `READ_PATH_RATE`, `READ_PATH_DURATION`,
-`READ_PATH_PRE_ALLOCATED_VUS`, and `READ_PATH_MAX_VUS`. Local Docker results
-are a development baseline only. To assess the architecture target of 50k RPS
-and p50 below 1 ms, use dedicated production-like infrastructure and one or
-more external load generators, for example:
-
-```sh
-READ_PATH_RATE=50000 READ_PATH_PRE_ALLOCATED_VUS=500 READ_PATH_MAX_VUS=5000 \
+READ_PATH_RATE=5000 READ_PATH_DURATION=75s READ_PATH_LINK_COUNT=1000 \
+READ_PATH_PRE_ALLOCATED_VUS=500 READ_PATH_MAX_VUS=500 \
 READ_PATH_P50_MS=1 READ_PATH_P95_MS=5 bun run load:read
 ```
 
 ### Data storage
 
-Links will be persistently stored in Postgres and added to Redis cache. Redis cache will be also responsible for counting link opens for analytics. Every minute counters will be updated in Postgres.
-
 New links are written to Postgres first, then cached as `url:{code}` and
 `opens:{code}` in Redis. OpenResty keeps hot immutable targets in a bounded
-shared-memory L1 cache with a 60-second target lifetime. A cold L1 lookup atomically reads Redis and increments
-the Redis counter in one operation; L1 hits redirect without network I/O and
-aggregate counter increments for asynchronous Redis flushes. Every minute the
+shared-memory L1 cache for 60 seconds. A cold L1 lookup reads the target and
+counter together with Redis MGET. Both cache tiers count the redirect in
+shared memory and flush asynchronously. L1 hits need no network I/O. Every minute the
 API scans cumulative Redis counters and raises Postgres counts to the latest
 snapshot. A failed update retries on the next pass without clearing Redis.
+The proxy pipelines up to 128 counter writes per batch. A connection failure before sending preserves pending counts. An ambiguous batch reply can lose opens, and confirmed Redis command errors retry.
 The count is eventually consistent and best effort: proxy or Redis crashes can
 lose increments that have not reached durable storage. The API repairs Redis
 misses from Postgres, and a temporary cache or analytics failure does not
@@ -90,7 +66,6 @@ key operations, and `@lapinamk-ls/cli` contains operational commands. Create a
 link locally after starting infrastructure with:
 
 ```sh
-bun run db:migrate
 bun run cli link:create https://example.com
 ```
 
@@ -106,14 +81,13 @@ bun run cli cache:clear abc1234
 keeps the row with `is_deleted = true`, captures the current Redis opens count,
 and clears Redis; deleted links return `404` after OpenResty's target entry
 expires. `cache:clear` only removes the two Redis keys. Its purge is one-time:
-pending OpenResty increments or later reads can recreate them. Redis failures
+a later cache repair can recreate them. Redis failures
 make delete commands fail so they can be retried.
 
 `POST /api/links` accepts `{ "targetUrl": "https://example.com" }` and returns
 the new public short URL plus a manager code. Store the manager code when it is
 returned: the client saves the result in session storage and opens
-`/dashboard/<short-code>?secretCode=<private-edit-code>` (under `/client/` when
-using the proxy). Both manage-link forms open this same route.
+`/dashboard/<short-code>?secretCode=<private-edit-code>`. Both manage-link forms open this same route.
 
 `GET /api/links/<short-code>/dashboard?secretCode=<private-edit-code>` checks the credentials
 against a Postgres link and returns `{ shortUrl, targetUrl, opens, isDeleted }`.
@@ -156,8 +130,9 @@ sequenceDiagram
   end
 
   opt L1 miss, Redis hit
-    Nginx->>Redis: Atomic GET url and INCR opens
-    Redis-->>Nginx: Target URL
+    Nginx->>Redis: MGET target and counter
+    Redis-->>Nginx: Target and counter
+    Nginx->>Nginx: Cache target and increment pending opens
     Nginx-->>Client: 302 Redirect
   end
 
@@ -170,7 +145,7 @@ sequenceDiagram
   end
 
   opt Every second
-    Nginx-)Redis: INCRBY pending L1 opens
+    Nginx-)Redis: INCRBY pending cached opens
   end
 
   opt Sync counters to Postgres every 1 minute
@@ -189,25 +164,24 @@ sequenceDiagram
   participant Client
   participant Nginx
   participant Redis
-  participant NodeJS
+  participant Bun
   participant PostgresDB
 
   User->>Client: Enters target URL
-  Client->>Nginx: POST /links { targetUrl }
-  Nginx->>NodeJS: POST /links { targetUrl }
-  NodeJS->>NodeJS: Validate target URL
+  Client->>Nginx: POST /api/links { targetUrl }
+  Nginx->>Bun: POST /links { targetUrl }
+  Bun->>Bun: Validate target URL
 
   alt Valid target URL
-    NodeJS->>NodeJS: Generate short code abc
-    NodeJS->>PostgresDB: INSERT link abc -> target URL
-    PostgresDB-->>NodeJS: Created link
-    NodeJS-)Redis: SET url:abc Target URL
-    NodeJS-)Redis: SET opens:abc 0
-    NodeJS-->>Nginx: 201 Created /abc
+    Bun->>Bun: Generate short code abc
+    Bun->>PostgresDB: INSERT link abc -> target URL
+    PostgresDB-->>Bun: Created link
+    Bun->>Redis: Populate target and counter atomically
+    Bun-->>Nginx: 201 Created /abc
     Nginx-->>Client: 201 Created /abc
     Client-->>User: Shows short link
   else Invalid target URL
-    NodeJS-->>Nginx: 400 Bad Request
+    Bun-->>Nginx: 400 Bad Request
     Nginx-->>Client: 400 Bad Request
     Client-->>User: Shows validation error
   end
@@ -243,16 +217,12 @@ sequenceDiagram
 
 ### Testing
 
-Code will be covered with unit & E2E tests. Load testing will be done using k6 (https://k6.io/).
+Run `bun install --frozen-lockfile` and `bun run test` for the workspace tests.
+CI also runs `bash scripts/smoke.sh` against a disposable Compose stack.
+The smoke test stops and restarts Redis to exercise fallback and recovery.
 
 ## Deployment
 
-A full CI/CD will be configured and an app will be deployed to AWS every time a commit goes to the master branch.
-
-### Frontend
-
-A client app will be built, deployed and served in S3.
-
-### API, DB & Cache
-
-The rest of the application will be deployed in EC2 in Docker containers.
+The frontend build produces static files for the planned Cloudflare/S3 origin.
+The backend has a separate public origin for API calls and short links. See
+[environment configuration](docs/environment.md) for the build and runtime settings.

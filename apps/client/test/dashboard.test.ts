@@ -31,29 +31,27 @@ describe("dashboard navigation", () => {
   ])("rejects invalid shortened URLs %j", (value) => {
     expect(parseShortLinkCode(value)).toBeUndefined();
   });
-  test.each(["/api", "https://example.com/api/"])(
-    "loads data using a credential query at %s",
-    async (baseUrl) => {
-      const payload = {
-        shortUrl: "https://short.example/abc1234",
-        targetUrl: "https://example.com/",
-        opens: "9007199254740993",
-        isDeleted: false,
-      };
-      expect(
-        await getDashboard(baseUrl, "abc1234", "ABCDEFGHJKMNPQRS", {
-          fetchRequest: async (url, init) => {
-            expect(url).toBe(
-              `${baseUrl.replace(/\/$/, "")}/links/abc1234/dashboard?secretCode=ABCDEFGHJKMNPQRS`,
-            );
-            expect(init.headers).toBeUndefined();
-            expect(init.cache).toBe("no-store");
-            return Response.json(payload);
-          },
-        }),
-      ).toEqual(payload);
-    },
-  );
+  test("loads data using a credential query", async () => {
+    const baseUrl = "https://go.example.com/api";
+    const payload = {
+      shortUrl: "https://short.example/abc1234",
+      targetUrl: "https://example.com/",
+      opens: "9007199254740993",
+      isDeleted: false,
+    };
+    expect(
+      await getDashboard(baseUrl, "abc1234", "ABCDEFGHJKMNPQRS", {
+        fetchRequest: async (url, init) => {
+          expect(url).toBe(
+            `${baseUrl}/links/abc1234/dashboard?secretCode=ABCDEFGHJKMNPQRS`,
+          );
+          expect(init.headers).toBeUndefined();
+          expect(init.cache).toBe("no-store");
+          return Response.json(payload);
+        },
+      }),
+    ).toEqual(payload);
+  });
   test("distinguishes access rejection from server failures", async () => {
     await expect(
       getDashboard("/api", "abc1234", "secret", {
