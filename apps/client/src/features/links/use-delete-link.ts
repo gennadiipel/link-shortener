@@ -5,7 +5,6 @@ import { clientEnv } from "../../config/env";
 import { deleteLink } from "./api/delete-link";
 import { DashboardAccessError } from "./api/get-dashboard";
 import { parseShortLinkCode } from "./dashboard-location";
-import { removeCreatedLink } from "./storage/created-link";
 
 export function useDeleteLink(
   shortUrl: string,
@@ -29,11 +28,6 @@ export function useDeleteLink(
       const code = parseShortLinkCode(shortUrl);
       if (!code) throw new DashboardAccessError();
       await deleteLink(clientEnv.VITE_API_URL, code, editCode);
-      try {
-        removeCreatedLink(shortUrl);
-      } catch {
-        /* Storage cleanup must not block the deleted dashboard. */
-      }
       await router.invalidate();
     } catch (error) {
       if (error instanceof DashboardAccessError)

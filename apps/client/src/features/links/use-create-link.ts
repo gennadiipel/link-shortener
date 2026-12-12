@@ -3,18 +3,15 @@ import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { clientEnv } from "../../config/env";
 import {
+  type CreatedLink,
   CreateLinkError,
   type CreateLinkFailure,
   createShortLink,
 } from "./api/create-link";
 import { dashboardLocation } from "./dashboard-location";
-import {
-  type StoredCreatedLink,
-  saveCreatedLink,
-} from "./storage/created-link";
 
 type FieldError = "requiredUrl" | "invalidUrl";
-type SubmitError = CreateLinkFailure | "storageFailed" | "navigationFailed";
+type SubmitError = CreateLinkFailure | "navigationFailed";
 
 function validateTargetUrl(value: string): {
   error: FieldError | null;
@@ -46,9 +43,7 @@ export function useCreateLink() {
   const [phase, setPhase] = useState<"idle" | "creating" | "continuing">(
     "idle",
   );
-  const [createdLink, setCreatedLink] = useState<StoredCreatedLink | null>(
-    null,
-  );
+  const [createdLink, setCreatedLink] = useState<CreatedLink | null>(null);
 
   function changeTargetUrl(value: string) {
     if (inFlight.current || createdLink) return;
@@ -83,11 +78,10 @@ export function useCreateLink() {
         setPhase("creating");
 
         try {
-          const response = await createShortLink(
+          result = await createShortLink(
             clientEnv.VITE_API_URL,
             validated.targetUrl,
           );
-          result = { ...response, targetUrl: validated.targetUrl };
           setCreatedLink(result);
         } catch (error) {
           setSubmitError(
@@ -98,13 +92,6 @@ export function useCreateLink() {
       }
 
       setPhase("continuing");
-
-      try {
-        saveCreatedLink(result);
-      } catch {
-        setSubmitError("storageFailed");
-        return;
-      }
 
       try {
         await navigate(dashboardLocation(result.shortUrl, result.secretCode));
