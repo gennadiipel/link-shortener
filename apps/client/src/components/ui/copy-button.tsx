@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "./button";
 
-export function CopyButton({ value, label }: { value: string; label: string }) {
+export function CopyButton({
+  value,
+  label,
+  className = "",
+}: {
+  value: string;
+  label: string;
+  className?: string;
+}) {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState(false);
   const [pending, setPending] = useState(false);
@@ -25,7 +33,7 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
   }
 
   return (
-    <div className="flex min-w-0 shrink-0 flex-col gap-1">
+    <div className={`flex min-w-0 shrink-0 flex-col gap-1 ${className}`}>
       <Button
         variant="secondary"
         disabled={pending}

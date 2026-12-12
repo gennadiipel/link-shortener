@@ -1,8 +1,9 @@
+import { Link } from "@tanstack/react-router";
+import { PageIntro } from "../../components/page-intro";
 import { PageLayout } from "../../components/page-layout";
-import { PagePanel } from "../../components/page-panel";
 import type { LinkDashboard } from "./api/get-dashboard";
-import { LinkDetailsCard } from "./link-details-card";
-import { ManageLinkForm } from "./manage-link-form";
+import { LinkDetails } from "./link-details";
+import { PrivateEditCode } from "./private-edit-code";
 
 export function LinkDashboardPage({
   link,
@@ -12,42 +13,41 @@ export function LinkDashboardPage({
   editCode: string;
 }) {
   return (
-    <PageLayout>
-      <PagePanel
-        title={link.shortUrl}
-        description={
-          link.isDeleted
-            ? "Review the saved details and private access code for this deleted link."
-            : "This is the dashboard for one shortened link. You’ll see its performance, destination URL, and a private edit code for future changes."
-        }
-      >
+    <PageLayout tone="dashboard">
+      <div className="flex flex-col gap-8">
+        <PageIntro
+          title="Your shortened link"
+          description={
+            link.isDeleted
+              ? "You can review this link’s saved details and copy its URL or private code."
+              : "This dashboard shows your link’s current details and activity. Use the private edit code below to return later."
+          }
+          className="max-w-[796px]"
+        />
         {link.isDeleted && (
           <p
             role="status"
-            className="rounded-[10px] border border-outline bg-subtle p-4 text-sm font-semibold"
+            className="rounded-[10px] bg-mint px-4 py-3 text-sm font-semibold text-primary"
           >
             This link has been deleted. This dashboard is read-only.
           </p>
         )}
-        <div className="flex flex-col gap-2">
-          <h1 className="text-[28px] leading-[1.3] font-bold">
-            Your shortened link
-          </h1>
-          <p className="text-sm leading-normal text-muted">
-            {link.isDeleted
-              ? "You can review this link’s saved details and copy its URL or private code."
-              : "This service is account-free. You created one link, and this dashboard shows its current state. Use the private edit code below to update the destination URL later."}
-          </p>
-        </div>
-        <LinkDetailsCard
+        <LinkDetails
           totalClicks={link.opens}
           shortUrl={link.shortUrl}
           destinationUrl={link.targetUrl}
           editCode={editCode}
           isDeleted={link.isDeleted}
         />
-        <ManageLinkForm />
-      </PagePanel>
+        <PrivateEditCode code={editCode} isDeleted={link.isDeleted} />
+        <Link
+          to="/"
+          hash="manage-link"
+          className="self-start rounded-sm text-sm font-semibold text-accent underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
+        >
+          Manage another link
+        </Link>
+      </div>
     </PageLayout>
   );
 }

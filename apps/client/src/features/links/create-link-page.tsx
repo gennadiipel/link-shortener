@@ -1,24 +1,20 @@
+import { PageIntro } from "../../components/page-intro";
 import { PageLayout } from "../../components/page-layout";
-import { PagePanel } from "../../components/page-panel";
 import { ManageLinkForm } from "./manage-link-form";
 import { ShortenLinkForm } from "./shorten-link-form";
 
 export function CreateLinkPage() {
   return (
     <PageLayout>
-      <PagePanel
+      <PageIntro
         title="Create a link"
         description="Paste a URL and shorten it. You’ll get a dashboard with the shortened link and a private edit code."
-      >
-        <div className="flex flex-col gap-2">
-          <h1 className="text-[28px] leading-[1.3] font-bold">Shorten a URL</h1>
-          <p className="text-sm leading-normal text-muted">
-            Paste the full URL you want to shorten.
-          </p>
-        </div>
+        className="max-w-[690px]"
+      />
+      <div className="mt-9 flex flex-col gap-9 lg:mt-[46px]">
         <ShortenLinkForm />
         <ManageLinkForm />
-      </PagePanel>
+      </div>
     </PageLayout>
   );
 }
