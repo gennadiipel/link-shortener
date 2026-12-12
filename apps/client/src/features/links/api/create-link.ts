@@ -1,5 +1,6 @@
 import { normalizeManagerCode } from "@lapinamk-ls/domain";
 import { z } from "zod";
+import { en } from "../../../i18n/messages";
 import { parseShortLinkCode } from "../dashboard-location";
 import { linkUrl } from "./link-url";
 
@@ -10,9 +11,15 @@ const createdLinkSchema = z.object({
 
 export type CreatedLink = z.infer<typeof createdLinkSchema>;
 
+export type CreateLinkFailure =
+  | "unreachable"
+  | "rejectedUrl"
+  | "failed"
+  | "invalidResponse";
+
 export class CreateLinkError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(readonly reason: CreateLinkFailure) {
+    super(en.create[reason]);
     this.name = "CreateLinkError";
   }
 }
@@ -30,22 +37,16 @@ export async function createShortLink(
       body: JSON.stringify({ targetUrl }),
     });
   } catch {
-    throw new CreateLinkError(
-      "Could not reach the link service. Please try again.",
-    );
+    throw new CreateLinkError("unreachable");
   }
   if (!response.ok) {
     throw new CreateLinkError(
-      response.status === 400
-        ? "The service could not accept this URL. Check it and try again."
-        : "Could not shorten the link. Please try again.",
+      response.status === 400 ? "rejectedUrl" : "failed",
     );
   }
   try {
     return createdLinkSchema.parse(await response.json());
   } catch {
-    throw new CreateLinkError(
-      "The service returned an invalid response. Please try again.",
-    );
+    throw new CreateLinkError("invalidResponse");
   }
 }

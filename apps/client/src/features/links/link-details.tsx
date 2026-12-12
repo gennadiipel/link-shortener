@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";
 import { CopyButton } from "../../components/ui/copy-button";
 import { Metric } from "../../components/ui/metric";
@@ -22,6 +23,7 @@ export function LinkDetails({
 }: LinkDetailsProps) {
   const headingId = useId();
   const deletion = useDeleteLink(shortUrl, editCode, isDeleted);
+  const { t } = useTranslation();
   const { host, pathname, search, hash } = new URL(shortUrl);
   return (
     <section
@@ -30,23 +32,25 @@ export function LinkDetails({
     >
       <div className="flex flex-col gap-1.5">
         <h2 id={headingId} className="section-title">
-          Link details
+          {t("dashboard.detailsTitle")}
         </h2>
         <p className="section-description">
-          {isDeleted
-            ? "Saved information for this deleted link. Copying is still available."
-            : "Review, copy, and manage this shortened link."}
+          {t(
+            isDeleted
+              ? "dashboard.deletedDetailsDescription"
+              : "dashboard.detailsDescription",
+          )}
         </p>
       </div>
       <dl className="grid min-w-0 items-start gap-5 md:grid-cols-[1fr_1.27fr_2.4fr] md:gap-8 lg:grid-cols-[224px_284px_minmax(0,1fr)]">
         <Metric
-          label="Total clicks"
+          label={t("dashboard.clicksLabel")}
           value={totalClicks}
           valueSize="large"
-          description="Lifetime clicks since the link was created"
+          description={t("dashboard.clicksDescription")}
         />
         <Metric
-          label="Shortened link"
+          label={t("dashboard.shortLabel")}
           value={
             <>
               {host}
@@ -54,38 +58,50 @@ export function LinkDetails({
               {pathname + search + hash}
             </>
           }
-          description="The public shortened URL"
+          description={t("dashboard.shortDescription")}
           accent
         />
         <Metric
-          label="Destination URL"
+          label={t("dashboard.destinationLabel")}
           value={destinationUrl}
-          description="The original URL this link points to"
+          description={t("dashboard.destinationDescription")}
         />
       </dl>
-      <div className="grid min-w-0 grid-cols-2 items-start gap-3 sm:grid-cols-[minmax(0,1fr)_104px_104px]">
+      <div className="grid min-w-0 grid-cols-2 items-start gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
         <TextField
-          label="Shortened link"
+          label={t("dashboard.shortLabel")}
           hideLabel
           value={shortUrl}
           readOnly
           surface="white"
           containerClassName="col-span-2 sm:col-span-1"
         />
-        <CopyButton key={shortUrl} value={shortUrl} label="Copy" />
+        <CopyButton
+          key={shortUrl}
+          value={shortUrl}
+          label={t("clipboard.copy")}
+          className="sm:min-w-26"
+        />
         <Button
           variant="danger"
           disabled={isDeleted || deletion.isPending}
+          className="sm:min-w-26"
           onClick={() => {
             void deletion.remove();
           }}
         >
-          {isDeleted ? "Deleted" : deletion.isPending ? "Deleting…" : "Delete"}
+          {t(
+            isDeleted
+              ? "dashboard.deleted"
+              : deletion.isPending
+                ? "dashboard.deleting"
+                : "dashboard.delete",
+          )}
         </Button>
       </div>
-      {deletion.error && (
+      {deletion.failed && (
         <p role="alert" className="text-sm text-danger">
-          {deletion.error}
+          {t("dashboard.deleteFailed")}
         </p>
       )}
     </section>

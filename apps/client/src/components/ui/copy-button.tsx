@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "./button";
 
 export function CopyButton({
@@ -10,6 +11,7 @@ export function CopyButton({
   label: string;
   className?: string;
 }) {
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState(false);
   const [pending, setPending] = useState(false);
@@ -41,14 +43,14 @@ export function CopyButton({
           void copy();
         }}
       >
-        {copied ? "Copied!" : label}
+        {copied ? t("clipboard.copied") : label}
       </Button>
       <span role="status" className="sr-only">
-        {copied ? "Copied to clipboard." : ""}
+        {copied ? t("clipboard.announcement") : ""}
       </span>
       {error && (
         <p role="alert" className="max-w-48 text-xs text-danger">
-          Could not copy. Select the text above and copy it.
+          {t("clipboard.failed")}
         </p>
       )}
     </div>

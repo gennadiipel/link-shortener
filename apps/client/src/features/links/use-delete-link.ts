@@ -1,5 +1,6 @@
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { clientEnv } from "../../config/env";
 import { deleteLink } from "./api/delete-link";
 import { DashboardAccessError } from "./api/get-dashboard";
@@ -13,21 +14,17 @@ export function useDeleteLink(
 ) {
   const router = useRouter();
   const navigate = useNavigate();
+  const { t } = useTranslation();
   const inFlight = useRef(false);
   const [isPending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
 
   async function remove() {
     if (inFlight.current || isDeleted) return;
-    if (
-      !window.confirm(
-        "Delete this shortened link? It may continue redirecting for up to 60 seconds.",
-      )
-    )
-      return;
+    if (!window.confirm(t("dashboard.deletePrompt"))) return;
     inFlight.current = true;
     setPending(true);
-    setError(null);
+    setFailed(false);
     try {
       const code = parseShortLinkCode(shortUrl);
       if (!code) throw new DashboardAccessError();
@@ -41,12 +38,12 @@ export function useDeleteLink(
     } catch (error) {
       if (error instanceof DashboardAccessError)
         await navigate({ to: "/", replace: true });
-      else setError("Could not finish deleting the link. Please try again.");
+      else setFailed(true);
     } finally {
       inFlight.current = false;
       setPending(false);
     }
   }
 
-  return { isPending, error, remove };
+  return { isPending, failed, remove };
 }
