@@ -18,6 +18,7 @@
     "infra:down": "docker compose -f compose.yaml -f compose.host.yaml down",
     "infra:up": "docker compose -f compose.yaml -f compose.host.yaml up -d --wait postgres redis && docker compose -f compose.yaml -f compose.host.yaml up -d --build --no-deps nginx",
     "lint": "turbo run lint",
+    "load": "go run ./load/redirect.go",
     "load:read": "k6 run load/read-path.js",
     "load:read:smoke": "READ_PATH_RATE=20 READ_PATH_DURATION=10s READ_PATH_PRE_ALLOCATED_VUS=5 READ_PATH_MAX_VUS=20 bun run load:read",
     "test": "turbo run test"

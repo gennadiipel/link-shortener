@@ -35,7 +35,22 @@ setup, switching modes, and production frontend builds.
 
 ### Read-path load test
 
-With the stack running, use `bun run load:read:smoke` for a quick check.
+With the local stack running, choose `5k`, `10k`, or `50k` requests per second.
+The default is `5k`.
+
+```sh
+bun run load 5k
+docker compose run --rm --build --no-deps load 5k
+```
+
+The terminal command uses Go 1.22 or later and reaches OpenResty through
+`127.0.0.1:8080`. The Docker command reaches OpenResty directly on the Compose
+network. Each run creates and warms one local short link, measures redirects
+for 30 seconds, and soft-deletes the link afterward. The command reports
+achieved throughput, dropped requests, and latency. It exits unsuccessfully
+if any redirects fail or are dropped, or if p50 reaches 1 ms.
+
+For a quick k6 check, use `bun run load:read:smoke`.
 The k6 scenario warms one link by default and measures the redirect without
 following the destination. Set `READ_PATH_LINK_COUNT=1000` for a wider set.
 For example, to include a target expiration and the minute-long analytics cycle:
