@@ -1,4 +1,4 @@
-FROM oven/bun:1.4.4
+FROM oven/bun:1.4.4 AS dependencies
 WORKDIR /app
 
 COPY package.json bun.lock ./
@@ -10,5 +10,13 @@ COPY packages/database/package.json packages/database/package.json
 COPY packages/domain/package.json packages/domain/package.json
 RUN bun install --frozen-lockfile
 
+FROM dependencies AS production
+COPY apps/api/src apps/api/src
+COPY packages packages
+WORKDIR /app/apps/api
+USER bun
+CMD ["bun", "src/server.ts"]
+
+FROM dependencies AS development
 COPY apps apps
 COPY packages packages

@@ -227,6 +227,7 @@ The smoke test stops and restarts Redis to exercise fallback and recovery.
 
 ## Deployment
 
-The frontend build produces static files for the planned Cloudflare/S3 origin.
-The backend has a separate public origin for API calls and short links. See
-[environment configuration](docs/environment.md) for the build and runtime settings.
+The [AWS deployment guide](docs/deployment.md) covers the Stockholm demo.
+CloudFront serves the React app from S3 and routes API calls and short links
+to OpenResty on EC2. Run `bash deploy/aws.sh check` to review the resources
+and `bash deploy/aws.sh deploy` to release from your terminal.

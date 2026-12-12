@@ -1,0 +1,74 @@
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "2"
+
+services:
+  nginx:
+    <<: *service
+    image: ${NGINX_IMAGE:?}
+    ports: ["80:80"]
+    depends_on:
+      api:
+        condition: service_healthy
+        restart: true
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/api/hello"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  api:
+    <<: *service
+    image: ${API_IMAGE:?}
+    environment:
+      APP_ENV: production
+      API_PORT: "8000"
+      CLIENT_ORIGIN: ${PUBLIC_URL:?}
+      PUBLIC_BASE_URL: ${PUBLIC_URL:?}
+      DATABASE_URL: postgresql://link_shortener:${POSTGRES_PASSWORD:?}@postgres:5432/link_shortener
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bun", "-e", "if (!(await fetch('http://127.0.0.1:8000/hello')).ok) process.exit(1)"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  postgres:
+    <<: *service
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: link_shortener
+      POSTGRES_USER: link_shortener
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "link_shortener", "-d", "link_shortener"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  redis:
+    <<: *service
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    volumes:
+      - redis_data:/data
+
+volumes:
+  postgres_data:
+  redis_data:
