@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";
 import { FormSection } from "../../components/ui/form-section";
 import { HelperText } from "../../components/ui/helper-text";
@@ -8,25 +9,26 @@ import { useManageLink } from "./use-manage-link";
 export function ManageLinkForm() {
   const helperId = useId();
   const management = useManageLink();
+  const { t } = useTranslation();
 
   return (
     <FormSection
       id="manage-link"
-      title="Manage the existing link"
-      description="Enter your shortened URL and private edit code to reopen its dashboard."
+      title={t("manage.title")}
+      description={t("manage.description")}
     >
       <form
-        aria-label="Manage an existing link"
+        aria-label={t("manage.formLabel")}
         noValidate
         aria-busy={management.isPending}
-        className="grid min-w-0 items-start gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_8.25rem]"
+        className="grid min-w-0 items-start gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
         onSubmit={(event) => {
           event.preventDefault();
           void management.submit();
         }}
       >
         <TextField
-          label="Shortened URL"
+          label={t("manage.urlLabel")}
           name="shortUrl"
           ref={management.urlRef}
           value={management.shortUrl}
@@ -34,14 +36,16 @@ export function ManageLinkForm() {
             management.change("shortUrl", event.currentTarget.value)
           }
           readOnly={management.isPending}
-          error={management.errors.shortUrl}
+          error={
+            management.errors.shortUrl ? t(management.errors.shortUrl) : null
+          }
           type="url"
-          placeholder="Enter your shortened URL"
+          placeholder={t("manage.urlPlaceholder")}
           autoCapitalize="none"
           spellCheck={false}
         />
         <TextField
-          label="Private edit code"
+          label={t("manage.codeLabel")}
           name="editCode"
           ref={management.secretRef}
           value={management.secretCode}
@@ -49,9 +53,13 @@ export function ManageLinkForm() {
             management.change("secretCode", event.currentTarget.value)
           }
           readOnly={management.isPending}
-          error={management.errors.secretCode}
+          error={
+            management.errors.secretCode
+              ? t(management.errors.secretCode)
+              : null
+          }
           type="text"
-          placeholder="Enter private edit code"
+          placeholder={t("manage.codePlaceholder")}
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
@@ -60,19 +68,17 @@ export function ManageLinkForm() {
         <Button
           type="submit"
           disabled={management.isPending}
-          className="sm:mt-[26px]"
+          className="sm:mt-[26px] sm:min-w-33"
         >
-          {management.isPending ? "Opening…" : "Manage link"}
+          {t(management.isPending ? "manage.pending" : "manage.submit")}
         </Button>
       </form>
-      {management.submitError && (
+      {management.submitFailed && (
         <p role="alert" className="text-sm text-danger">
-          {management.submitError}
+          {t("manage.failed")}
         </p>
       )}
-      <HelperText id={helperId}>
-        Use the private edit code shown on the link’s dashboard.
-      </HelperText>
+      <HelperText id={helperId}>{t("manage.hint")}</HelperText>
     </FormSection>
   );
 }

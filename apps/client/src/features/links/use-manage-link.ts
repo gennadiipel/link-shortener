@@ -5,13 +5,9 @@ import { dashboardLocation, parseShortLinkCode } from "./dashboard-location";
 
 function validate(shortUrl: string, secretCode: string) {
   return {
-    shortUrl: parseShortLinkCode(shortUrl)
-      ? null
-      : "Enter a valid shortened HTTP or HTTPS URL.",
-    secretCode: normalizeManagerCode(secretCode)
-      ? null
-      : "Enter the 16-character private edit code.",
-  };
+    shortUrl: parseShortLinkCode(shortUrl) ? null : "manage.invalidUrl",
+    secretCode: normalizeManagerCode(secretCode) ? null : "manage.invalidCode",
+  } as const;
 }
 
 export function useManageLink() {
@@ -22,18 +18,18 @@ export function useManageLink() {
   const attempted = useRef(false);
   const [shortUrl, setShortUrl] = useState("");
   const [secretCode, setSecretCode] = useState("");
-  const [errors, setErrors] = useState<{
-    shortUrl: string | null;
-    secretCode: string | null;
-  }>({ shortUrl: null, secretCode: null });
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<ReturnType<typeof validate>>({
+    shortUrl: null,
+    secretCode: null,
+  });
+  const [submitFailed, setSubmitFailed] = useState(false);
   const [isPending, setPending] = useState(false);
 
   function change(field: "shortUrl" | "secretCode", value: string) {
     if (inFlight.current) return;
     if (field === "shortUrl") setShortUrl(value);
     else setSecretCode(value);
-    setSubmitError(null);
+    setSubmitFailed(false);
     if (attempted.current)
       setErrors(
         validate(
@@ -54,11 +50,11 @@ export function useManageLink() {
     }
     inFlight.current = true;
     setPending(true);
-    setSubmitError(null);
+    setSubmitFailed(false);
     try {
       await navigate(dashboardLocation(shortUrl, secretCode));
     } catch {
-      setSubmitError("Could not open the dashboard. Please try again.");
+      setSubmitFailed(true);
     } finally {
       inFlight.current = false;
       setPending(false);
@@ -69,7 +65,7 @@ export function useManageLink() {
     shortUrl,
     secretCode,
     errors,
-    submitError,
+    submitFailed,
     isPending,
     urlRef,
     secretRef,

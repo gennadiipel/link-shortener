@@ -1,6 +1,8 @@
 import { Link } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
 import { PageIntro } from "../../components/page-intro";
 import { PageLayout } from "../../components/page-layout";
+import { formatNumber } from "../../i18n/locale";
 import type { LinkDashboard } from "./api/get-dashboard";
 import { LinkDetails } from "./link-details";
 import { PrivateEditCode } from "./private-edit-code";
@@ -12,16 +14,17 @@ export function LinkDashboardPage({
   link: LinkDashboard;
   editCode: string;
 }) {
+  const { i18n, t } = useTranslation();
   return (
     <PageLayout tone="dashboard">
       <div className="flex flex-col gap-8">
         <PageIntro
-          title="Your shortened link"
-          description={
+          title={t("dashboard.title")}
+          description={t(
             link.isDeleted
-              ? "You can review this link’s saved details and copy its URL or private code."
-              : "This dashboard shows your link’s current details and activity. Use the private edit code below to return later."
-          }
+              ? "dashboard.deletedDescription"
+              : "dashboard.description",
+          )}
           className="max-w-[796px]"
         />
         {link.isDeleted && (
@@ -29,11 +32,11 @@ export function LinkDashboardPage({
             role="status"
             className="rounded-[10px] bg-mint px-4 py-3 text-sm font-semibold text-primary"
           >
-            This link has been deleted. This dashboard is read-only.
+            {t("dashboard.deletedNotice")}
           </p>
         )}
         <LinkDetails
-          totalClicks={link.opens}
+          totalClicks={formatNumber(i18n.language, BigInt(link.opens))}
           shortUrl={link.shortUrl}
           destinationUrl={link.targetUrl}
           editCode={editCode}
@@ -45,7 +48,7 @@ export function LinkDashboardPage({
           hash="manage-link"
           className="self-start rounded-sm text-sm font-semibold text-accent underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
         >
-          Manage another link
+          {t("dashboard.manageAnother")}
         </Link>
       </div>
     </PageLayout>

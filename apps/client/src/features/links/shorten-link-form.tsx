@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";
 import { FormSection } from "../../components/ui/form-section";
 import { HelperText } from "../../components/ui/helper-text";
@@ -8,14 +9,15 @@ import { useCreateLink } from "./use-create-link";
 export function ShortenLinkForm() {
   const helperId = useId();
   const creation = useCreateLink();
+  const { t } = useTranslation();
 
   return (
     <FormSection
-      title="Shorten a URL"
-      description="Paste the full URL you want to shorten."
+      title={t("create.title")}
+      description={t("create.description")}
     >
       <form
-        aria-label="Shorten a link"
+        aria-label={t("create.formLabel")}
         noValidate
         aria-busy={creation.isPending}
         className="grid min-w-0 items-start gap-3 sm:grid-cols-[minmax(0,1fr)_auto]"
@@ -25,7 +27,7 @@ export function ShortenLinkForm() {
         }}
       >
         <TextField
-          label="URL to shorten"
+          label={t("create.inputLabel")}
           hideLabel
           name="targetUrl"
           ref={creation.inputRef}
@@ -35,7 +37,9 @@ export function ShortenLinkForm() {
             creation.changeTargetUrl(event.currentTarget.value)
           }
           readOnly={creation.isReadOnly}
-          error={creation.fieldError}
+          error={
+            creation.fieldError ? t(`create.${creation.fieldError}`) : null
+          }
           placeholder="https://example.com/long-page"
           autoCapitalize="none"
           spellCheck={false}
@@ -46,17 +50,15 @@ export function ShortenLinkForm() {
           disabled={creation.isPending}
           className="sm:min-w-33"
         >
-          {creation.buttonLabel}
+          {t(creation.buttonLabel)}
         </Button>
       </form>
       {creation.submitError && (
         <p role="alert" className="text-sm leading-normal text-danger">
-          {creation.submitError}
+          {t(`create.${creation.submitError}`)}
         </p>
       )}
-      <HelperText id={helperId}>
-        Save the private edit code from your dashboard to manage the link later.
-      </HelperText>
+      <HelperText id={helperId}>{t("create.hint")}</HelperText>
     </FormSection>
   );
 }

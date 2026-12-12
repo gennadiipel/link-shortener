@@ -2,23 +2,33 @@ import { InvalidTargetUrlError, normalizeTargetUrl } from "@lapinamk-ls/domain";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { clientEnv } from "../../config/env";
-import { CreateLinkError, createShortLink } from "./api/create-link";
+import {
+  CreateLinkError,
+  type CreateLinkFailure,
+  createShortLink,
+} from "./api/create-link";
 import { dashboardLocation } from "./dashboard-location";
 import {
   type StoredCreatedLink,
   saveCreatedLink,
 } from "./storage/created-link";
 
-function validateTargetUrl(value: string) {
+type FieldError = "requiredUrl" | "invalidUrl";
+type SubmitError = CreateLinkFailure | "storageFailed" | "navigationFailed";
+
+function validateTargetUrl(value: string): {
+  error: FieldError | null;
+  targetUrl: string | null;
+} {
   if (!value.trim()) {
-    return { error: "Enter a URL to shorten.", targetUrl: null };
+    return { error: "requiredUrl", targetUrl: null };
   }
 
   try {
     return { error: null, targetUrl: normalizeTargetUrl(value) };
   } catch (error) {
     if (error instanceof InvalidTargetUrlError) {
-      return { error: error.message, targetUrl: null };
+      return { error: "invalidUrl", targetUrl: null };
     }
 
     throw error;
@@ -31,8 +41,8 @@ export function useCreateLink() {
   const inFlight = useRef(false);
   const hasSubmitted = useRef(false);
   const [targetUrl, setTargetUrl] = useState("");
-  const [fieldError, setFieldError] = useState<string | null>(null);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [fieldError, setFieldError] = useState<FieldError | null>(null);
+  const [submitError, setSubmitError] = useState<SubmitError | null>(null);
   const [phase, setPhase] = useState<"idle" | "creating" | "continuing">(
     "idle",
   );
@@ -81,9 +91,7 @@ export function useCreateLink() {
           setCreatedLink(result);
         } catch (error) {
           setSubmitError(
-            error instanceof CreateLinkError
-              ? error.message
-              : "Could not shorten the link. Please try again.",
+            error instanceof CreateLinkError ? error.reason : "failed",
           );
           return;
         }
@@ -94,18 +102,14 @@ export function useCreateLink() {
       try {
         saveCreatedLink(result);
       } catch {
-        setSubmitError(
-          "Your link was created, but its details could not be saved in this tab. Try continuing again.",
-        );
+        setSubmitError("storageFailed");
         return;
       }
 
       try {
         await navigate(dashboardLocation(result.shortUrl, result.secretCode));
       } catch {
-        setSubmitError(
-          "Your link was created and saved. Try continuing to the dashboard again.",
-        );
+        setSubmitError("navigationFailed");
       }
     } finally {
       inFlight.current = false;
@@ -113,6 +117,12 @@ export function useCreateLink() {
     }
   }
 
+  const buttonLabel: "create.pending" | "create.continue" | "create.submit" =
+    phase === "creating"
+      ? "create.pending"
+      : createdLink
+        ? "create.continue"
+        : "create.submit";
   return {
     inputRef,
     targetUrl,
@@ -121,12 +131,7 @@ export function useCreateLink() {
     submitError,
     isPending: phase !== "idle",
     isReadOnly: phase !== "idle" || createdLink !== null,
-    buttonLabel:
-      phase === "creating"
-        ? "Shortening…"
-        : createdLink
-          ? "Continue to dashboard"
-          : "Shorten",
+    buttonLabel,
     submit,
   };
 }
