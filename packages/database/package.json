@@ -6,8 +6,7 @@
   "scripts": {
     "build": "bun build ./src/index.ts --outdir ./dist --target bun",
     "check": "tsc --noEmit",
-    "lint": "biome check .",
-    "test": "bun test"
+    "lint": "biome check ."
   },
   "dependencies": {
     "@lapinamk-ls/domain": "workspace:*",

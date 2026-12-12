@@ -27,8 +27,6 @@ export const en = {
     failed: "Could not shorten the link. Please try again.",
     invalidResponse:
       "The service returned an invalid response. Please try again.",
-    storageFailed:
-      "Your link was created, but its details could not be saved in this tab. Try continuing again.",
     navigationFailed:
       "Your link was created and saved. Try continuing to the dashboard again.",
   },
@@ -154,8 +152,6 @@ const fi: typeof en = {
     failed: "Linkin lyhentäminen epäonnistui. Yritä uudelleen.",
     invalidResponse:
       "Palvelu palautti virheellisen vastauksen. Yritä uudelleen.",
-    storageFailed:
-      "Linkki luotiin, mutta sen tietoja ei voitu tallentaa tähän välilehteen. Yritä jatkaa uudelleen.",
     navigationFailed:
       "Linkki luotiin ja tallennettiin. Yritä siirtyä hallintasivulle uudelleen.",
   },
