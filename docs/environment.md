@@ -1,69 +1,67 @@
-# Local development
+# Local development and testing
 
-Run all commands from the repository root.
+Run commands from the repository root. See the [README](../README.md#run-locally)
+for both startup modes. They share ports and database volumes, so stop one
+before starting the other. The API applies migrations automatically.
 
-## Full Docker stack
+Stop the full stack with `docker compose down`. For host hot reload, stop both
+dev servers with Ctrl+C, then run `bun run infra:down`. Both commands keep the
+data volumes.
 
-Run `docker compose up --build --wait`. Postgres and
-Redis keep their named volumes. The API applies migrations before listening.
-Vite serves the client with hot reload at `http://localhost:3000`.
-OpenResty serves short links and `/api` at `http://localhost:8080`.
-Run `docker compose down` to stop the stack. When switching from the old stack,
-stop it first to release port 8080. If its Postgres volume uses custom credentials,
-carry the same `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` into the
-root `.env` before starting the new stack.
+## Configuration
 
-Compose supplies local defaults. For overrides, copy `.env.example` to a root
-`.env`. Legacy `.env.dev` and app-level symlinks are unnecessary. Run commands
-inside the API container, for example `docker compose exec api bun src/cli.ts
-link:create https://example.com`.
+- For **Docker Compose**, copy [`.env.example`](../.env.example) to `.env` if you
+  need to override the defaults. Match the database credentials to any existing
+  Postgres volume.
+- For **host hot reload**, put overrides for [`config/local.env`](../config/local.env)
+  in `config/.env.local`. Match `DATABASE_URL` to the Compose Postgres credentials.
+  For a different frontend origin, set `CLIENT_ORIGIN` for both the host API and
+  Compose.
 
-## Host hot reload with Docker infrastructure
-
-On macOS with Docker Desktop, stop the full stack with `docker compose down`
-before switching. The two modes share ports and named volumes.
-
-```sh
-bun install --frozen-lockfile
-bun run infra:up
-```
-
-In one terminal, run `bun run dev:api` to apply migrations and start Bun in
-watch mode. In a second terminal, run `bun run dev:client` to start Vite with
-hot reload. OpenResty forwards API requests to Bun after it starts. Open
-`http://localhost:3000` for the frontend. The API and short links still use
-`http://localhost:8080`.
-
-The host processes load defaults from `config/local.env`. Create
-`config/.env.local` with just the values you want to override. If Postgres
-uses custom credentials from the root `.env`, set the matching `DATABASE_URL`
-there. If you already use `.env.host`, move your overrides to
-`config/.env.local`.
-
-To stop host mode, press Ctrl+C in both dev server terminals, then run
-`bun run infra:down`. Both stop commands keep the named volumes.
-
-# Frontend build and origins
-
-The [AWS deployment script](deployment.md) uses the selected CloudFront
-hostname for both the frontend and the API. The build settings below also
-support deployments with separate origins.
-
-| Setting | Local | Production example |
+| Variable | Local default | Purpose |
 | --- | --- | --- |
-| CLIENT_ORIGIN (allowed browser origin) | http://localhost:3000 | https://app.example.com |
-| PUBLIC_BASE_URL (issued short links) | http://localhost:8080 | https://go.example.com |
-| VITE_API_URL (browser API base) | http://localhost:8080/api | https://go.example.com/api |
+| `CLIENT_ORIGIN` | `http://localhost:3000` | Browser origin allowed by the API and destination for the proxy's 404 redirect |
+| `PUBLIC_BASE_URL` | `http://localhost:8080` | Origin in issued short links |
+| `VITE_API_URL` | `http://localhost:8080/api` | API base URL built into the frontend |
 
-Copy `.env.production.example` to `.env.production`, set the actual origins,
-and build the client from the repository root.
+The [AWS deployment script](deployment.md) sets the CloudFront URL for all three.
+For a standalone frontend build, copy
+[`.env.production.example`](../.env.production.example) to `.env.production`,
+set the origins, and run `bun --env-file=.env.production run build`. The output is
+in `apps/client/dist/client`. Serve `_shell.html` for frontend routes.
+
+## CLI operations
+
+These commands run in the full Compose stack's API container.
 
 ```sh
-bun --env-file=.env.production run build
+bun run cli link:create https://example.com/
+bun run cli link:soft-delete abc1234
+bun run cli link:delete abc1234
+bun run cli cache:clear abc1234
 ```
 
-The static files are in `apps/client/dist/client`. Serve frontend routes,
-including dashboard deep links, with the generated `_shell.html` at the
-frontend origin. Supply `CLIENT_ORIGIN` and `PUBLIC_BASE_URL` to the backend
-at runtime. Build the client again when `VITE_API_URL` changes. Only public
-values belong in Vite configuration.
+Soft deletion keeps the read-only dashboard. Hard deletion removes the Postgres
+row. Clearing the Redis keys lets the API populate them again on the next cache
+miss.
+
+## Tests and benchmarks
+
+Run `bash scripts/smoke.sh` against a disposable full Compose stack. It checks
+redirects and restarts Redis to exercise cache fallback and recovery.
+
+For local load tests, use `bun run load 5k` from the host with Go 1.22 or later, or
+`docker compose run --rm --build --no-deps load 5k` from the Compose network.
+Either command accepts `5k`, `10k`, or `50k`, and defaults to `5k`.
+Each run warms one short link, measures redirects for 30 seconds, then
+soft-deletes the link. A passing run has zero failed or dropped requests and
+p50 below 1 ms.
+
+With k6 installed, run `bun run load:read:smoke` for a quick check. Run the longer
+test below to exercise cache expiry and the minute-long analytics cycle.
+
+```sh
+READ_PATH_RATE=5000 READ_PATH_DURATION=75s READ_PATH_LINK_COUNT=1000 \
+READ_PATH_PRE_ALLOCATED_VUS=500 READ_PATH_MAX_VUS=500 \
+READ_PATH_P50_MS=1 READ_PATH_P95_MS=5 bun run load:read
+```
