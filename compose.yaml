@@ -75,6 +75,10 @@ services:
     volumes:
       - redis_data:/data
 
+  load:
+    build: ./load
+    profiles: [tools]
+
 volumes:
   postgres_data:
   redis_data:
