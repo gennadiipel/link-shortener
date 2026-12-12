@@ -1,0 +1,311 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Link shortener demo with an IPv6-egress EC2 instance and a private CloudFront origin.
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+  com.aws.cloudformation.Context:
+    ref: [{at: docs/deployment.md, has: Cost assumptions and deployment recovery}]
+Parameters:
+  AmiId:
+    Type: AWS::EC2::Image::Id
+  AvailabilityZone:
+    Type: AWS::EC2::AvailabilityZone::Name
+  ExistingSiteBucket:
+    Type: String
+    Default: ''
+    AllowedPattern: '([a-z0-9][a-z0-9.-]{1,61}[a-z0-9])?'
+  DistributionId:
+    Type: String
+    Default: ''
+    AllowedPattern: '[A-Z0-9]*'
+  CloudFrontSecurityGroup:
+    Type: String
+    Default: ''
+    AllowedPattern: '(sg-[a-f0-9]+)?'
+Conditions:
+  CreateSiteBucket: !Equals [!Ref ExistingSiteBucket, '']
+  HasDistribution: !Not [!Equals [!Ref DistributionId, '']]
+  HasCloudFrontSecurityGroup: !Not [!Equals [!Ref CloudFrontSecurityGroup, '']]
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.77.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags: [{Key: Name, Value: !Ref AWS::StackName}]
+  PublicIpv6Range:
+    Type: AWS::EC2::VPCCidrBlock
+    Properties:
+      VpcId: !Ref Vpc
+      AmazonProvidedIpv6CidrBlock: true
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+  AttachInternetGateway:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref InternetGateway
+  EgressGateway:
+    Type: AWS::EC2::EgressOnlyInternetGateway
+    Properties:
+      VpcId: !Ref Vpc
+  Subnet:
+    Type: AWS::EC2::Subnet
+    DependsOn: PublicIpv6Range
+    Properties:
+      VpcId: !Ref Vpc
+      AvailabilityZone: !Ref AvailabilityZone
+      CidrBlock: 10.77.0.0/24
+      Ipv6CidrBlock: !Select [0, !Cidr [!Select [0, !GetAtt Vpc.Ipv6CidrBlocks], 1, 64]]
+      MapPublicIpOnLaunch: false
+  Routes:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+  SubnetRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: !Ref Routes
+      SubnetId: !Ref Subnet
+  OutboundIpv6Route:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref Routes
+      DestinationIpv6CidrBlock: '::/0'
+      EgressOnlyInternetGatewayId: !Ref EgressGateway
+  S3Gateway:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      VpcEndpointType: Gateway
+      ServiceName: !Sub 'com.amazonaws.${AWS::Region}.s3'
+      RouteTableIds: [!Ref Routes]
+  BackendSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: OpenResty via CloudFront, with outbound HTTPS for SSM and S3
+      VpcId: !Ref Vpc
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIpv6: '::/0'
+  CloudFrontIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: HasCloudFrontSecurityGroup
+    Properties:
+      Description: Only the CloudFront VPC-origin service can reach OpenResty
+      GroupId: !Ref BackendSecurityGroup
+      SourceSecurityGroupId: !Ref CloudFrontSecurityGroup
+      IpProtocol: tcp
+      FromPort: 80
+      ToPort: 80
+  Artifacts:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      OwnershipControls:
+        Rules: [{ObjectOwnership: BucketOwnerEnforced}]
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration: {Status: Enabled}
+      LifecycleConfiguration:
+        Rules:
+          - Id: ReleaseRetention
+            Status: Enabled
+            Prefix: releases/
+            ExpirationInDays: 14
+            NoncurrentVersionExpiration: {NoncurrentDays: 1}
+            AbortIncompleteMultipartUpload: {DaysAfterInitiation: 1}
+          - Id: BackupRetention
+            Status: Enabled
+            Prefix: backups/
+            ExpirationInDays: 30
+            NoncurrentVersionExpiration: {NoncurrentDays: 1}
+            AbortIncompleteMultipartUpload: {DaysAfterInitiation: 1}
+  ArtifactsPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Artifacts
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: RequireTls
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt Artifacts.Arn, !Sub '${Artifacts.Arn}/*']
+            Condition:
+              Bool: {aws:SecureTransport: 'false'}
+  FrontendBucket:
+    Type: AWS::S3::Bucket
+    Condition: CreateSiteBucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      OwnershipControls:
+        Rules: [{ObjectOwnership: BucketOwnerEnforced}]
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration: {Status: Enabled}
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore'
+      Policies:
+        - PolicyName: ReleaseArtifacts
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub '${Artifacts.Arn}/releases/*'
+              - Effect: Allow
+                Action: [s3:PutObject, s3:AbortMultipartUpload]
+                Resource: !Sub '${Artifacts.Arn}/backups/*'
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref InstanceRole]
+  InstanceTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        MetadataOptions:
+          HttpTokens: required
+          HttpPutResponseHopLimit: 1
+        CreditSpecification: {CpuCredits: standard}
+  Instance:
+    Type: AWS::EC2::Instance
+    DependsOn: [SubnetRoutes, OutboundIpv6Route, S3Gateway]
+    Properties:
+      ImageId: !Ref AmiId
+      InstanceType: t4g.micro
+      IamInstanceProfile: !Ref InstanceProfile
+      LaunchTemplate:
+        LaunchTemplateId: !Ref InstanceTemplate
+        Version: !GetAtt InstanceTemplate.LatestVersionNumber
+      NetworkInterfaces:
+        - DeviceIndex: '0'
+          SubnetId: !Ref Subnet
+          AssociatePublicIpAddress: false
+          Ipv6AddressCount: 1
+          GroupSet: [!Ref BackendSecurityGroup]
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            Encrypted: true
+            VolumeSize: 12
+            VolumeType: gp3
+            DeleteOnTermination: false
+      Tags: [{Key: Name, Value: !Ref AWS::StackName}]
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -eu
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          config = Path("/etc/amazon/ssm/amazon-ssm-agent.json")
+          source = config if config.exists() else config.with_suffix(".json.template")
+          settings = json.loads(source.read_text())
+          settings["Agent"].update(Region="${AWS::Region}", UseDualStackEndpoint=True)
+          config.write_text(json.dumps(settings))
+          PY
+          systemctl restart amazon-ssm-agent
+          if [ ! -f /swapfile ]; then
+            fallocate -l 1G /swapfile
+            chmod 600 /swapfile
+            mkswap /swapfile
+            swapon /swapfile
+            printf '/swapfile none swap sw 0 0\n' >> /etc/fstab
+          fi
+  BackendOrigin:
+    Type: AWS::CloudFront::VpcOrigin
+    DependsOn: AttachInternetGateway
+    Properties:
+      VpcOriginEndpointConfig:
+        Arn: !Sub 'arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Instance}'
+        Name: !Ref AWS::StackName
+        HTTPPort: 80
+        HTTPSPort: 443
+        OriginProtocolPolicy: http-only
+        OriginSSLProtocols: [TLSv1.2]
+  SiteAccess:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Ref AWS::StackName
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+  ShellRewrite:
+    Type: AWS::CloudFront::Function
+    Properties:
+      AutoPublish: true
+      Name: !Sub '${AWS::StackName}-shell'
+      FunctionConfig:
+        Runtime: cloudfront-js-2.0
+        Comment: Serve the React shell for frontend routes
+      FunctionCode: |
+        function handler(event) {
+          const request = event.request;
+          if (request.uri === "/" || /^\/dashboard(?:\/[^/]+)?\/?$/.test(request.uri)) {
+            request.uri = "/_shell.html";
+          }
+          return request;
+        }
+Outputs:
+  BackendInstanceId:
+    Description: New EC2 instance managed by Systems Manager
+    Value: !Ref Instance
+  BackendPrivateDns:
+    Description: EC2 hostname inside the VPC
+    Value: !GetAtt Instance.PrivateDnsName
+  VpcId:
+    Description: VPC containing the CloudFront origin
+    Value: !Ref Vpc
+  SiteBucket:
+    Description: Private frontend bucket
+    Value: !If [CreateSiteBucket, !Ref FrontendBucket, !Ref ExistingSiteBucket]
+  ArtifactsBucket:
+    Description: Private release archives and Postgres backups
+    Value: !Ref Artifacts
+  VpcOriginId:
+    Description: Private CloudFront path to OpenResty
+    Value: !GetAtt BackendOrigin.Id
+  SiteAccessId:
+    Description: CloudFront access control for the frontend bucket
+    Value: !GetAtt SiteAccess.Id
+  ShellFunctionArn:
+    Description: CloudFront Function that serves the React shell
+    Value: !GetAtt ShellRewrite.FunctionARN
+  SiteDistributionId:
+    Condition: HasDistribution
+    Description: Selected existing or created distribution
+    Value: !Ref DistributionId

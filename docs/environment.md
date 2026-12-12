@@ -45,6 +45,10 @@ To stop host mode, press Ctrl+C in both dev server terminals, then run
 
 # Frontend build and origins
 
+The [AWS deployment script](deployment.md) uses the selected CloudFront
+hostname for both the frontend and the API. The build settings below also
+support deployments with separate origins.
+
 | Setting | Local | Production example |
 | --- | --- | --- |
 | CLIENT_ORIGIN (allowed browser origin) | http://localhost:3000 | https://app.example.com |
