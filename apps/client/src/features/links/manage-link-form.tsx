@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { Button } from "../../components/ui/button";
-import { FormCard } from "../../components/ui/form-card";
+import { FormSection } from "../../components/ui/form-section";
 import { HelperText } from "../../components/ui/helper-text";
 import { TextField } from "../../components/ui/text-field";
 import { useManageLink } from "./use-manage-link";
@@ -10,16 +10,16 @@ export function ManageLinkForm() {
   const management = useManageLink();
 
   return (
-    <FormCard
+    <FormSection
+      id="manage-link"
       title="Manage the existing link"
-      description="Enter your shortened URL and private edit code to manage your link."
-      className="gap-3"
+      description="Enter your shortened URL and private edit code to reopen its dashboard."
     >
       <form
         aria-label="Manage an existing link"
         noValidate
         aria-busy={management.isPending}
-        className="flex min-w-0 flex-col gap-3 md:flex-row md:items-start"
+        className="grid min-w-0 items-start gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_8.25rem]"
         onSubmit={(event) => {
           event.preventDefault();
           void management.submit();
@@ -39,7 +39,6 @@ export function ManageLinkForm() {
           placeholder="Enter your shortened URL"
           autoCapitalize="none"
           spellCheck={false}
-          containerClassName="md:flex-1"
         />
         <TextField
           label="Private edit code"
@@ -57,12 +56,11 @@ export function ManageLinkForm() {
           autoCapitalize="none"
           spellCheck={false}
           aria-describedby={helperId}
-          containerClassName="md:flex-1"
         />
         <Button
           type="submit"
           disabled={management.isPending}
-          className="md:mt-6"
+          className="sm:mt-[26px]"
         >
           {management.isPending ? "Opening…" : "Manage link"}
         </Button>
@@ -73,9 +71,8 @@ export function ManageLinkForm() {
         </p>
       )}
       <HelperText id={helperId}>
-        This code is the private edit credential from your dashboard, not the
-        shortened URL slug.
+        Use the private edit code shown on the link’s dashboard.
       </HelperText>
-    </FormCard>
+    </FormSection>
   );
 }

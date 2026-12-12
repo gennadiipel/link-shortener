@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { Button } from "../../components/ui/button";
-import { FormCard } from "../../components/ui/form-card";
+import { FormSection } from "../../components/ui/form-section";
 import { HelperText } from "../../components/ui/helper-text";
 import { TextField } from "../../components/ui/text-field";
 import { useCreateLink } from "./use-create-link";
@@ -10,16 +10,15 @@ export function ShortenLinkForm() {
   const creation = useCreateLink();
 
   return (
-    <FormCard
-      title="Shorten a link"
+    <FormSection
+      title="Shorten a URL"
       description="Paste the full URL you want to shorten."
-      className="gap-5"
     >
       <form
         aria-label="Shorten a link"
         noValidate
         aria-busy={creation.isPending}
-        className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start"
+        className="grid min-w-0 items-start gap-3 sm:grid-cols-[minmax(0,1fr)_auto]"
         onSubmit={(event) => {
           event.preventDefault();
           void creation.submit();
@@ -41,10 +40,12 @@ export function ShortenLinkForm() {
           autoCapitalize="none"
           spellCheck={false}
           aria-describedby={helperId}
-          containerClassName="sm:flex-1"
-          className="placeholder:text-ink!"
         />
-        <Button type="submit" disabled={creation.isPending}>
+        <Button
+          type="submit"
+          disabled={creation.isPending}
+          className="sm:min-w-33"
+        >
           {creation.buttonLabel}
         </Button>
       </form>
@@ -54,9 +55,8 @@ export function ShortenLinkForm() {
         </p>
       )}
       <HelperText id={helperId}>
-        The next screen will show the shortened link and a private edit code you
-        can save for future changes.
+        Save the private edit code from your dashboard to manage the link later.
       </HelperText>
-    </FormCard>
+    </FormSection>
   );
 }
