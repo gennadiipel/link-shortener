@@ -275,11 +275,7 @@ Resources:
       FunctionCode: |
         function handler(event) {
           const request = event.request;
-          const uri = request.uri;
-          if (uri === "/" || uri === "/about" || uri === "/about/" ||
-              /^\/dashboard(?:\/[^/]+)?\/?$/.test(uri)) {
-            request.uri = "/_shell.html";
-          }
+          request.uri = "/_shell.html";
           return request;
         }
 Outputs:
