@@ -116,8 +116,11 @@ export const en = {
   },
   status: {
     notFound: "Page not found",
+    notFoundCode: "Error 404",
+    notFoundDescription:
+      "We couldn’t find that page or short link. Check the URL and try again, or return to the link shortener.",
     unexpectedError: "Something went wrong",
-    home: "Back to home",
+    home: "Back home",
     retry: "Try again",
   },
 };
@@ -242,6 +245,9 @@ const fi: typeof en = {
   },
   status: {
     notFound: "Sivua ei löytynyt",
+    notFoundCode: "Virhe 404",
+    notFoundDescription:
+      "Sivua tai lyhytlinkkiä ei löytynyt. Tarkista osoite ja yritä uudelleen tai palaa etusivulle.",
     unexpectedError: "Jokin meni pieleen",
     home: "Takaisin etusivulle",
     retry: "Yritä uudelleen",

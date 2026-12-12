@@ -27,7 +27,7 @@ export const Route = createFileRoute("/dashboard/$code")({
   loader: async ({ params, deps, abortController }) => {
     const managerCode = normalizeManagerCode(deps.secretCode);
     if (!isLinkCode(params.code) || !managerCode) {
-      throw redirect({ to: "/", replace: true });
+      throw redirect({ to: "/404", replace: true });
     }
     try {
       const link = await getDashboard(
@@ -39,7 +39,7 @@ export const Route = createFileRoute("/dashboard/$code")({
       return { link, editCode: formatManagerCode(managerCode) };
     } catch (error) {
       if (error instanceof DashboardAccessError)
-        throw redirect({ to: "/", replace: true });
+        throw redirect({ to: "/404", replace: true });
       throw error;
     }
   },

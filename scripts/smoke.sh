@@ -2,8 +2,9 @@
 # Run against a disposable Compose stack. This check stops and restarts Redis.
 set -euo pipefail
 
-api=http://localhost:8080/api
-origin=http://localhost:3000
+proxy=${SMOKE_PROXY_URL:-http://localhost:8080}
+origin=${SMOKE_FRONTEND_URL:-http://localhost:3000}
+api=$proxy/api
 destination=https://example.com/
 redis() { docker compose exec -T redis redis-cli --raw "$@"; }
 expect_opens() {
@@ -19,9 +20,10 @@ create() {
 }
 expect_redirect() {
   local headers
+  local target=${2:-$destination}
   headers=$(curl -sS --max-time 3 -D - -o /dev/null "$1" | tr -d '\r')
   grep -Eq '^HTTP/.* 302 ' <<<"$headers"
-  grep -Fxiq "location: $destination" <<<"$headers"
+  grep -Fxiq "location: $target" <<<"$headers"
   grep -Fxiq 'cache-control: no-store' <<<"$headers"
 }
 
@@ -46,6 +48,15 @@ curl -fsS "$dashboard" | jq -e '.isDeleted == false' >/dev/null
 test "$(curl -sS -X DELETE -o /dev/null -w '%{http_code}' "$api/links/$code?secretCode=$secret")" = 204
 curl -fsS "$dashboard" | jq -e '.isDeleted and .opens == "17"' >/dev/null
 test "$(curl -sS -o /dev/null -w '%{http_code}' "$api/links/$code/redirect")" = 404
+curl -sS "$api/links/$code/redirect" | jq -e '.message == "Link not found."' >/dev/null
+
+expect_redirect "$proxy/void000" "$origin/404"
+expect_redirect "$proxy/not-a-code" "$origin/404"
+created=$(create)
+deleted=$(jq -er .shortUrl <<<"$created")
+secret=$(jq -er .secretCode <<<"$created")
+test "$(curl -sS -X DELETE -o /dev/null -w '%{http_code}' "$api/links/${deleted##*/}?secretCode=$secret")" = 204
+expect_redirect "$deleted" "$origin/404"
 
 cold=$(create | jq -er .shortUrl)
 code=${cold##*/}
@@ -75,4 +86,3 @@ for _ in {1..20}; do
   sleep 0.25
 done
 test "$(redis GET "url:${outage##*/}")" = "$destination"
-test "$(curl -sS -o /dev/null -w '%{http_code}' http://localhost:8080/not-a-code)" = 404

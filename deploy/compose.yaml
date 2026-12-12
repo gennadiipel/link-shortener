@@ -11,6 +11,8 @@ services:
     <<: *service
     image: ${NGINX_IMAGE:?}
     ports: ["80:80"]
+    environment:
+      CLIENT_ORIGIN: ${PUBLIC_URL:?}
     depends_on:
       api:
         condition: service_healthy

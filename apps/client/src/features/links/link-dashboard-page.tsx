@@ -16,7 +16,7 @@ export function LinkDashboardPage({
 }) {
   const { i18n, t } = useTranslation();
   return (
-    <PageLayout tone="dashboard">
+    <PageLayout tone="workspace">
       <div className="flex flex-col gap-8">
         <PageIntro
           title={t("dashboard.title")}

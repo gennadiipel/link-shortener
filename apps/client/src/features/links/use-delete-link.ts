@@ -37,7 +37,7 @@ export function useDeleteLink(
       await router.invalidate();
     } catch (error) {
       if (error instanceof DashboardAccessError)
-        await navigate({ to: "/", replace: true });
+        await navigate({ to: "/404", replace: true });
       else setFailed(true);
     } finally {
       inFlight.current = false;

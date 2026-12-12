@@ -3,7 +3,6 @@ import {
   createRootRoute,
   type ErrorComponentProps,
   HeadContent,
-  Link,
   Outlet,
   Scripts,
   useHydrated,
@@ -11,11 +10,20 @@ import {
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { NotFoundPage } from "../components/not-found-page";
 import { PageIntro } from "../components/page-intro";
 import { PageLayout } from "../components/page-layout";
 import { Button } from "../components/ui/button";
 import { LocaleProvider } from "../i18n/locale";
 import "../styles.css";
+
+const pageTitles: Partial<
+  Record<string, "about.title" | "dashboard.title" | "status.notFound">
+> = {
+  "/404": "status.notFound",
+  "/about": "about.title",
+  "/dashboard/$code": "dashboard.title",
+};
 
 export const Route = createRootRoute({
   head: () => ({
@@ -50,14 +58,14 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
   const { i18n, t } = useTranslation();
   const hydrated = useHydrated();
   const routeId = useRouterState({
-    select: (state) => state.matches.at(-1)?.routeId,
+    select: (state) =>
+      state.matches.some(
+        (match) => match._notFound || match.status === "notFound",
+      )
+        ? "/404"
+        : (state.matches.at(-1)?.routeId ?? ""),
   });
-  const pageTitle =
-    routeId === "/about"
-      ? t("about.title")
-      : routeId === "/dashboard/$code"
-        ? t("dashboard.title")
-        : null;
+  const pageTitle = pageTitles[routeId];
   const appName = t("header.appName");
 
   return (
@@ -65,7 +73,7 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
       <head>
         <HeadContent />
         <title>
-          {hydrated && pageTitle ? `${pageTitle} | ${appName}` : appName}
+          {hydrated && pageTitle ? `${t(pageTitle)} | ${appName}` : appName}
         </title>
       </head>
       <body>
@@ -73,21 +81,6 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
         <Scripts />
       </body>
     </html>
-  );
-}
-
-function NotFoundPage() {
-  const { t } = useTranslation();
-  return (
-    <PageLayout>
-      <PageIntro title={t("status.notFound")} />
-      <Link
-        to="/"
-        className="mt-4 inline-block text-sm font-semibold text-accent underline"
-      >
-        {t("status.home")}
-      </Link>
-    </PageLayout>
   );
 }
 
