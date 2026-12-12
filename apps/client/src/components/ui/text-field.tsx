@@ -5,6 +5,7 @@ type TextFieldProps = ComponentProps<"input"> & {
   hideLabel?: boolean;
   containerClassName?: string;
   error?: string | null;
+  surface?: "tinted" | "white";
 };
 
 export function TextField({
@@ -14,6 +15,7 @@ export function TextField({
   className = "",
   id,
   error,
+  surface = "tinted",
   "aria-describedby": describedBy,
   ...props
 }: TextFieldProps) {
@@ -22,11 +24,13 @@ export function TextField({
   const errorId = `${inputId}-error`;
 
   return (
-    <div className={`flex min-w-0 flex-col gap-1.5 ${containerClassName}`}>
+    <div className={`flex min-w-0 flex-col gap-2 ${containerClassName}`}>
       <label
         htmlFor={inputId}
         className={
-          hideLabel ? "sr-only" : "text-xs leading-4.5 font-semibold text-ink"
+          hideLabel
+            ? "sr-only"
+            : "text-[13px] leading-4.5 font-semibold text-ink"
         }
       >
         {label}
@@ -39,7 +43,7 @@ export function TextField({
           undefined
         }
         aria-invalid={error ? true : props["aria-invalid"]}
-        className={`h-13 w-full min-w-0 rounded-[10px] border border-outline bg-white px-4 text-sm leading-normal text-ink placeholder:text-muted focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary aria-invalid:border-danger aria-invalid:focus-visible:border-danger aria-invalid:focus-visible:outline-danger ${className}`}
+        className={`h-13 w-full min-w-0 rounded-[10px] border border-transparent px-4 text-sm leading-5 text-ink placeholder:text-hint focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary aria-invalid:border-danger aria-invalid:focus-visible:border-danger aria-invalid:focus-visible:outline-danger ${surface === "white" ? "bg-white" : "bg-field"} ${className}`}
       />
       {error && (
         <p

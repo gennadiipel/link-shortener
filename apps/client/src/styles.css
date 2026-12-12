@@ -5,21 +5,47 @@
 
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --color-ink: #18202d;
-  --color-muted: #687180;
-  --color-outline: #e4e7ec;
-  --color-primary: #3859e8;
-  --color-primary-hover: #2d49c7;
-  --color-workspace: #f7f7f8;
-  --color-panel-header: #ecedef;
-  --color-subtle: #f8f9fb;
-  --color-danger: #b42318;
+  --color-ink: #182721;
+  --color-muted: #465a51;
+  --color-hint: #5c7067;
+  --color-primary: #154d3c;
+  --color-primary-hover: #103c2f;
+  --color-accent: #205846;
+  --color-mint: #e5f2eb;
+  --color-mint-hover: #d7eae0;
+  --color-workspace: #f2f6f4;
+  --color-field: #f0f4f2;
+  --color-danger: #963e35;
+  --color-danger-surface: #f8e9e5;
+  --color-danger-hover: #f3dbd5;
+}
+
+@utility page-container {
+  width: min(calc(100% - 2.5rem), 70rem);
+  margin-inline: auto;
+
+  @media (min-width: 40rem) {
+    width: min(calc(100% - 4rem), 70rem);
+  }
+}
+
+@utility section-title {
+  font-size: 1.375rem;
+  line-height: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+@utility section-description {
+  font-size: 0.9375rem;
+  line-height: 1.4375rem;
+  color: var(--color-muted);
 }
 
 :root {
   font-family: var(--font-sans);
   color: var(--color-ink);
-  background: var(--color-workspace);
+  background: white;
 }
 
 body {
